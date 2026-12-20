@@ -712,11 +712,11 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     const L = ROOMS.find((r) => r.id === 'lobby');
     g.fillStyle = '#e8497a';
     g.beginPath();
-    g.arc(X((L.x0 + L.x1) / 2), Z(L.z1 - 3.5), 11, 0, Math.PI * 2);
+    g.arc(X((L.x0 + L.x1) / 2), Z(L.z1 - 2.2), 10, 0, Math.PI * 2);
     g.fill();
-    g.font = '500 26px "Walk Sans", sans-serif';
-    g.fillStyle = '#e8497a';
-    g.fillText('지금 계신 곳', X((L.x0 + L.x1) / 2), Z(L.z1 - 3.5) + 34);
+    g.font = '700 26px "Walk Sans", sans-serif';
+    g.textBaseline = 'top';
+    g.fillText('지금 계신 곳', X((L.x0 + L.x1) / 2), Z(L.z1) + 8);
   };
   for (const s of boardJobs) {
     const w = s.w || 3.4;
@@ -835,7 +835,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     ...texJobs.map(async (j) => {
       if (j.screen) {
         const v = j.s.ref;
-        const t = await screenTexture(v.thumb, v.title, `조회수 ${fmtViews(v.views)}회 · ${v.date}`);
+        const t = await screenTexture(v.thumb, v.title, `조회수 ${fmtViews(v.views)} 회 · ${v.date}`);
         if (!t) return;
         const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(j.w, j.w * t.aspect), j.s, j.y, 0.06), new THREE.MeshBasicMaterial({ map: t.tex }));
         imgMeshes.push(m);

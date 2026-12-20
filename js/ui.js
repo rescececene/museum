@@ -208,7 +208,7 @@ export function showPhoto(p, nav) {
 
 // 안원잘부관 영상: 제목 · 날짜 · 조회수(받은 날 기준) + [영상 보기]
 export function showVideo(v, fetched) {
-  cardBase({ scent: '안원잘부', when: `${v.date} · 조회수 ${fmtViews(v.views)}회${fetched ? ` · ${fetched} 기준` : ''}`, title: v.title, line: '' });
+  cardBase({ scent: '안원잘부', when: `${v.date} · 조회수 ${fmtViews(v.views)} 회${fetched ? ` · ${fetched} 기준` : ''}`, title: v.title, line: '' });
   $('#vidBtn').hidden = false;
 }
 
