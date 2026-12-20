@@ -5,22 +5,23 @@ const CAM = 0.2; // 카메라와 벽 사이
 
 export const ROOMS = [
   { id: 'hall', shape: 'circle', x: 0, z: 0, r: 10 },
-  { id: 'lobby', shape: 'rect', x0: -8, x1: 8, z0: 13, z1: 25 },
-  { id: '2024', shape: 'rect', x0: -30, x1: -13, z0: -8, z1: 8 },
-  { id: '2025', shape: 'rect', x0: -9, x1: 9, z0: -30, z1: -13 },
-  { id: '2026', shape: 'rect', x0: 13, x1: 35, z0: -10, z1: 10 },
+  { id: 'lobby', shape: 'rect', x0: -7, x1: 7, z0: 12.5, z1: 22 },
+  { id: '2024', shape: 'rect', x0: -24, x1: -12, z0: -6, z1: 6 },
+  { id: '2025', shape: 'rect', x0: -6, x1: 6, z0: -24, z1: -12 },
+  { id: '2026', shape: 'rect', x0: 12, x1: 28, z0: -8, z1: 8 },
 ];
 // 문(통로): 양쪽 방에 넉넉히 겹침
 export const DOORS = [
-  { to: 'lobby', x0: -2, x1: 2, z0: 8, z1: 14 },
-  { to: '2024', x0: -14, x1: -8, z0: -2, z1: 2 },
-  { to: '2025', x0: -2, x1: 2, z0: -14, z1: -8 },
-  { to: '2026', x0: 8, x1: 14, z0: -2, z1: 2 },
+  { to: 'lobby', x0: -2, x1: 2, z0: 8, z1: 13.5 },
+  { to: '2024', x0: -13, x1: -8, z0: -2, z1: 2 },
+  { to: '2025', x0: -2, x1: 2, z0: -13, z1: -8 },
+  { to: '2026', x0: 8, x1: 13, z0: -2, z1: 2 },
 ];
-export const SPAWN = { x: 0, z: 22.5, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄
+export const SPAWN = { x: 0, z: 20.3, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄
 export const HALL = { x: 0, z: 0, r: 10 };
 export const CEIL = 5;
 export const DOME = 9;
+export const DOOR_H = 3.3;
 
 let OBST = []; // 막는 전시물(원): slots() 가 채움
 
@@ -53,8 +54,17 @@ export function move(p, dx, dz) {
   return { x: p.x, z: p.z };
 }
 
-// 카메라가 벽 밖이면 사람 쪽으로 당김
+// 카메라가 벽 밖이면 사람 쪽으로 당김 · 문 통로에선 통로 천장 아래로, 방에선 천장 아래로
+function ceilAt(x, z) {
+  for (const s of ROOMS) if (inShape(s, x, z, 0)) return s.shape === 'circle' ? CEIL + 3 : CEIL - 0.35;
+  return CEIL - 0.35; // 문은 천장까지 트임
+}
 export function cameraClamp(target, cam) {
+  const out = clampXZ(target, cam);
+  out.y = Math.min(out.y, ceilAt(out.x, out.z));
+  return out;
+}
+function clampXZ(target, cam) {
   if (insideFloor(cam.x, cam.z, CAM)) return { x: cam.x, y: cam.y, z: cam.z };
   let lo = 0;
   let hi = 1;
@@ -163,7 +173,7 @@ export function slots(content, photos = []) {
   // 2026 방 가운데 수상 진열(트로피)
   trophies.forEach((s, i) => {
     const t = trophies.length > 1 ? i / (trophies.length - 1) : 0.5;
-    add({ kind: 'trophy', room: '2026', x: 17.5 + t * 13, z: -3.2, a: Math.PI, r: 0.45, ref: s });
+    add({ kind: 'trophy', room: '2026', x: 15.5 + t * 10, z: -3, a: 0, r: 0.45, ref: s }); // 명패가 가운데 길(z=0)을 봄
   });
   // 향수병 받침: 앨범마다(그 앨범이 나온 해의 방 가운데 줄)
   const eras = content.ERAS;
@@ -175,9 +185,9 @@ export function slots(content, photos = []) {
   }
   // 받침 줄: 문에서 들어오는 길(2024 · 2026 은 z=0, 2025 는 x=0)을 비켜서 놓음
   const ROW = {
-    '2024': (t) => ({ x: -21.5 + t * 8, z: 3.8 }),
-    '2025': (t) => ({ x: t * 10, z: -25.5 }),
-    '2026': (t) => ({ x: 24 + t * 11, z: 4 }),
+    '2024': (t) => ({ x: -18 + t * 6, z: 3 }),
+    '2025': (t) => ({ x: t * 7, z: -20.5 }),
+    '2026': (t) => ({ x: 20 + t * 9, z: 3.6 }),
   };
   for (const [room, list] of Object.entries(perRoom)) {
     if (!ROW[room]) continue;
@@ -200,16 +210,16 @@ export function slots(content, photos = []) {
     const z = Math.cos(ang) * 3.3;
     add({ kind: 'cushion', room: 'hall', x, z, a: Math.atan2(-x, -z), r: 0.3 });
   }
-  add({ kind: 'bench', room: 'lobby', x: -5, z: 19, a: Math.PI / 2, r: 0.7 });
-  add({ kind: 'bench', room: 'lobby', x: 5, z: 19, a: -Math.PI / 2, r: 0.7 });
+  add({ kind: 'bench', room: 'lobby', x: -4.6, z: 17.3, a: Math.PI / 2, r: 0.7 });
+  add({ kind: 'bench', room: 'lobby', x: 4.6, z: 17.3, a: -Math.PI / 2, r: 0.7 });
   // 로비: 제목 벽(서쪽) · 연표 벽(동쪽) · 사진(남쪽 입구 양옆)
-  add({ kind: 'title', room: 'lobby', x: -7.92, z: 18.5, a: Math.PI / 2 });
-  add({ kind: 'timeline', room: 'lobby', x: 7.92, z: 18.5, a: -Math.PI / 2 });
+  add({ kind: 'title', room: 'lobby', x: -6.92, z: 17.25, a: Math.PI / 2 });
+  add({ kind: 'timeline', room: 'lobby', x: 6.92, z: 17.25, a: -Math.PI / 2 });
   const lp = photos.filter((p) => p.room === 'lobby');
   lp.forEach((p, i) => {
     const t = lp.length > 1 ? i / (lp.length - 1) : 0.5;
-    const x = -6 + t * 12;
-    add({ kind: 'photo', room: 'lobby', x: Math.abs(x) < 2.6 ? Math.sign(x || 1) * 2.6 : x, z: 24.92, a: Math.PI, ref: p });
+    const x = -5 + t * 10;
+    add({ kind: 'photo', room: 'lobby', x: Math.abs(x) < 2.4 ? Math.sign(x || 1) * 2.4 : x, z: 21.92, a: Math.PI, ref: p });
   });
   OBST = out.filter((o) => o.r > 0).map((o) => ({ x: o.x, z: o.z, r: o.r }));
   return out;

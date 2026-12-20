@@ -51,13 +51,21 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #together { position: absolute; right: 14px; top: calc(env(safe-area-inset-top) + 64px); font-size: 12px; font-weight: 500;
   text-shadow: 0 1px 6px rgba(8, 10, 24, 0.7); white-space: nowrap; opacity: 0.9; }
 
-/* 아래: 안내 · 걷기 버튼 */
-#hint { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 76px); text-align: center; font-size: 15px;
-  font-weight: 600; text-shadow: 0 1px 8px rgba(8, 10, 24, 0.7); pointer-events: none; }
-#ctrl { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 14px); display: flex; gap: 8px; }
-#ctrl button { height: 40px; padding: 0 12px; font-size: 13px; font-weight: 600; border-radius: 8px; background: rgba(12, 16, 34, 0.5);
+/* 아래: 안내 · 조이스틱(왼쪽) · 행동(오른쪽) · 액자 보기(가운데) */
+#hint { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 96px); text-align: center; font-size: 14px; padding: 0 20px;
+  font-weight: 600; text-shadow: 0 1px 8px rgba(8, 10, 24, 0.8); pointer-events: none; word-break: keep-all; }
+#joy { position: fixed; left: 18px; bottom: calc(env(safe-area-inset-bottom) + 22px); width: 116px; height: 116px; border-radius: 50%;
+  background: rgba(12, 16, 34, 0.32); border: 1px solid rgba(244, 232, 210, 0.28); touch-action: none; display: grid; place-items: center; }
+#joy .knob { width: 50px; height: 50px; border-radius: 50%; background: rgba(244, 232, 210, 0.85); pointer-events: none;
+  box-shadow: 0 2px 8px rgba(6, 8, 20, 0.35); will-change: transform; }
+#emotes { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; flex-direction: column; gap: 8px; }
+#emotes button { width: 74px; height: 40px; font-size: 14px; font-weight: 600; border-radius: 8px; background: rgba(12, 16, 34, 0.5);
   color: #f4e8d2; border: 1px solid rgba(244, 232, 210, 0.35); }
-#ctrl button[aria-pressed='true'] { background: #f4e8d2; color: #1b2238; border-color: #f4e8d2; }
+#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 150px);
+  max-width: calc(100vw - 40px); overflow: hidden; text-overflow: ellipsis; }
+#card .photo { display: block; width: 100%; max-height: 46vh; object-fit: contain; margin-top: 8px; border-radius: 2px; background: #eee8dc;
+  -webkit-touch-callout: default; }
+#card .credit { margin: 8px 0 0; font-size: 12px; color: #8a7b62; }
 
 /* 장면 카드 = 시향지(향수 시험 종이): 흰 띠, 왼쪽 끝이 뾰족 */
 #card { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
@@ -88,8 +96,11 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
   pointer-events: none; text-shadow: 0 1px 10px rgba(6, 8, 20, 0.7); }
 #summit h2 { margin: 0; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 30px; letter-spacing: -0.5px; }
 #summit .today, #summit .count { margin: 6px 0 0; font-size: 14px; line-height: 1.5; opacity: 0.9; word-break: keep-all; }
-#summit .foot { position: fixed; left: 0; right: 0; bottom: 0; padding: 44px 16px calc(env(safe-area-inset-bottom) + 20px); text-align: center;
-  background: linear-gradient(to bottom, rgba(10, 14, 30, 0) 0%, rgba(10, 14, 30, 0.8) 40%); }
+/* 1000일 홀: 버튼은 조이스틱 · 행동 버튼 위쪽 가운데 */
+#summit .foot { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 150px); padding: 0 16px; text-align: center;
+  pointer-events: none; text-shadow: 0 1px 10px rgba(6, 8, 20, 0.8); }
+#summit .foot .btns, #summit .foot .btns * { pointer-events: auto; }
+body.inhall #near { bottom: calc(env(safe-area-inset-bottom) + 290px); }
 #summit .result { margin: 0 0 14px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 22px; line-height: 1.35; word-break: keep-all; }
 #summit .msg { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: #ffd9b0; word-break: keep-all; }
 #summit .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }

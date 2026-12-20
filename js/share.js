@@ -28,12 +28,12 @@ export async function makeShareImage(view, { n, day, dateText }) {
   g.textBaseline = 'alphabetic';
   g.fillStyle = '#f4e8d2';
   g.font = '700 58px "Gowun Batang", serif';
-  g.fillText('1000일 전망대에', 64, TOP + 96);
-  g.fillText(n ? `${n.toLocaleString('ko-KR')}번째로 올랐어요` : '올랐어요', 64, TOP + 170);
+  g.fillText('리센느 향기 박물관', 64, TOP + 96);
+  g.fillText(n ? `${n.toLocaleString('ko-KR')}번째 관람객이에요` : '다녀왔어요', 64, TOP + 170);
   g.font = '500 34px "Walk Sans", sans-serif';
   g.fillStyle = 'rgba(244,232,210,0.85)';
   g.fillText(`${dateText} · 데뷔 ${day.toLocaleString('ko-KR')}일`, 64, TOP + 236);
   g.fillStyle = 'rgba(244,232,210,0.62)';
-  g.fillText('리센느 1000일 산책 · rescececene.github.io/walk', 64, TOP + 298);
+  g.fillText('1000일 홀에서 · rescececene.github.io/museum', 64, TOP + 298);
   return new Promise((res) => c.toBlob((b) => res(b), 'image/png'));
 }

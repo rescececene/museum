@@ -1,29 +1,22 @@
-// 시작 파일 — 들어오기 → 걷기(장면에서 멈춤) → 전망대 → 그림
-import { makeTrail } from './trail.js';
+// 시작 파일 — 들어오기 → 박물관을 마음대로 걷기 → 액자 보기 → 1000일 홀에서 불빛 → 그림
 import { dayAt, dateOf } from './days.js';
-import { WALK_SPEED, FAST_SPEED, posAt, nextStop } from './walkmodel.js';
-import { createWorld } from './world.js';
+import { SPAWN, move, roomAt } from './plan.js';
+import { createMuseum } from './museum.js';
 import { createWalkers } from './walkers.js';
-import { createValley } from './valley.js';
+import { createControls } from './controls.js';
 import { connect } from './net.js';
 import { createSound } from './sound.js';
 import { openVideo, closeVideo } from './yt.js';
 import { makeShareImage } from './share.js';
 import * as ui from './ui.js';
-import { DEV, WS_URL, STATS_URL, FAST, AUTO, Q } from './config.js';
+import { DEV, WS_URL, STATS_URL, FAST, Q } from './config.js';
 import * as C from './content.js';
+import { PHOTOS, MV_POSTERS } from './photos.js';
 
-// 오늘 = 들어올 때의 한국 날짜(걷는 중에 자정이 지나도 길 길이는 그대로)
-const N = Math.max(2, dayAt(Date.now()));
-const trail = makeTrail(N);
+const N = Math.max(2, dayAt(Date.now())); // 들어올 때의 한국 날짜
 const isMobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
-const sceneOf = new Map(C.SCENES.map((s) => [s.day, s]));
-const stops = C.SCENES.map((s) => s.day).filter((d) => d > 1 && d < N);
-const eraAt = (day) => {
-  let e = C.ERAS[0];
-  for (const x of C.ERAS) if (x.start <= day) e = x;
-  return e;
-};
+const eraById = new Map(C.ERAS.map((e) => [e.id, e]));
+const ROOM_LOOK = { lobby: 'forest', hall: 'night', '2024': 'floral', '2025': 'rain', '2026': 'incense' };
 
 let dev = localStorage.getItem('walk.dev');
 if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
@@ -34,125 +27,138 @@ if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
 }
 
 ui.build();
+const $ = (s) => document.querySelector(s);
 const canvas = document.getElementById('scene');
-const world = await createWorld({ canvas, trail, eras: C.ERAS, scenes: C.SCENES, isMobile });
-const walkers = createWalkers(world.scene, trail, document.getElementById('labels'));
-const valley = createValley(world.scene, trail, world.renderer.getPixelRatio());
+const museum = await createMuseum({ canvas, content: C, photos: PHOTOS, posters: MV_POSTERS, isMobile });
+const walkers = createWalkers(museum.scene, document.getElementById('labels'));
+const controls = createControls(canvas, $('#joy'), $('#joy .knob'));
 const sound = createSound();
-if (DEV && Q.get('mute') === '1') sound.setOn(false); // 시험: 어떤 브라우저든 소리 없이(웹킷은 끄는 옵션이 없음)
+if (DEV && Q.get('mute') === '1') sound.setOn(false); // 시험: 어떤 브라우저든 소리 없이
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
-let me = { day0: 1, t0: performance.now(), w: 0, sp: WALK_SPEED };
-let entryDay = 1;
-let auto = AUTO;
-let fast = false;
-let holding = false;
-let segment = false; // [계속 걷기]: 다음 장면까지 저절로
-let cardDay = null;
-let cardTimer = null;
+const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, moving: false, sitting: false, emote: null };
+let yaw = SPAWN.a;
+let pitch = 0.18;
+let room = 'lobby';
+let net = null;
 let total = NaN;
 let myN = Number(localStorage.getItem('walk.n')) || 0;
-let srvOffset = 0;
-let net = null;
+let nearSlot = null;
+let cardSlot = null;
 let topWait = null;
-const shown = [];
-
-const nominal = () => (fast ? FAST_SPEED : WALK_SPEED);
-const speed = () => nominal() * FAST;
-const myDay = (t = performance.now()) => (phase === 'entry' ? entryDay : posAt(me, t, stops, N));
+let lastEmote = 0;
+const sent = { x: 0, z: 0, a: 0, v: -1, t: 0 };
+const SPEED = 2.6 * FAST; // m/s
 const r2 = (v) => Math.round(v * 100) / 100;
+const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
-function sendM() {
-  if (net) net.send({ t: 'm', day: r2(me.day0), w: me.w, sp: nominal() });
+// ── 서버에 내 자리 알리기: 걷기 시작 · 멈춤 · 걷는 중 1.5초마다(0.3초 안엔 다시 안 보냄) ──
+function sendPos(now) {
+  if (!net) return;
+  const v = me.moving ? 1 : 0;
+  const changed = v !== sent.v;
+  const due = v && now - sent.t > 1500;
+  const drift = !v && (Math.hypot(me.x - sent.x, me.z - sent.z) > 0.05 || Math.abs(me.a - sent.a) > 0.25);
+  if (!(changed || due || drift) || now - sent.t < 300) return;
+  net.send({ t: 'p', x: r2(me.x), z: r2(me.z), a: r2(me.a), v });
+  Object.assign(sent, { x: me.x, z: me.z, a: me.a, v, t: now });
 }
 
-function setWalking(on) {
-  const t = performance.now();
-  const d = myDay(t);
-  if (on && d >= N) return;
-  if (!!me.w === on && me.sp === speed()) return;
-  me = { day0: d, t0: t, w: on ? 1 : 0, sp: speed() };
-  sendM();
-  sound.setScene({ walking: on });
-  if (!on) localStorage.setItem('walk.last', String(Math.floor(d)));
-}
-
-function setAuto(v) {
-  auto = v;
-  ui.setToggle('#autoBtn', v);
-  if (v && phase === 'walk' && cardDay === null) setWalking(true);
-  if (v && cardDay !== null) armCardTimer();
-  if (!v && !holding && !segment) setWalking(false);
-}
-
-function setFast(v) {
-  fast = v;
-  ui.setToggle('#fastBtn', v);
-  if (me.w) {
-    me = { day0: myDay(), t0: performance.now(), w: 1, sp: speed() };
-    sendM();
+// ── 행동: 인사 · 앉기(가까운 의자 · 방석) · 박수 · 일어서기 ──
+function emote(k) {
+  const now = performance.now();
+  if (now - lastEmote < 800) return;
+  lastEmote = now;
+  if (k === 1) {
+    let best = null;
+    let bd = 3;
+    for (const s of museum.slots) {
+      if (s.kind !== 'bench' && s.kind !== 'cushion') continue;
+      const d = Math.hypot(s.x - me.x, s.z - me.z);
+      if (d < bd) {
+        bd = d;
+        best = s;
+      }
+    }
+    if (best) {
+      // 의자 · 방석 바로 앞(가운데를 보는 쪽)에 앉음
+      me.x = best.x + Math.sin(best.a) * 0.05;
+      me.z = best.z + Math.cos(best.a) * 0.05;
+      me.a = best.a;
+      yaw = best.a;
+    }
+    me.sitting = true;
+    ui.setSitting(true);
+    sent.t = 0;
+    sendPos(now + 1000);
   }
+  if (k === 3) {
+    me.sitting = false;
+    ui.setSitting(false);
+  }
+  me.emote = k;
+  if (net) net.send({ t: 'e', k });
 }
 
-// ── 장면 카드 ─────────────────────────────────────────────────
-function armCardTimer() {
-  clearTimeout(cardTimer);
-  cardTimer = setTimeout(() => {
-    if (cardDay !== null && ui.videoBox().hidden) continueWalk();
-  }, 7000 / FAST);
+function standUp() {
+  if (!me.sitting) return;
+  me.sitting = false;
+  ui.setSitting(false);
+  if (net) net.send({ t: 'e', k: 3 });
 }
 
-function openCard(day) {
-  const s = sceneOf.get(day);
-  if (!s) return;
-  cardDay = day;
-  shown.push(s.title);
-  const era = eraAt(day);
-  ui.scentWash(era.look); // 그 시절 향이 화면에 번짐
-  ui.showCard({ scene: s, era, day });
-  if (auto) armCardTimer();
+// ── 액자 · 진열대 보기 ─────────────────────────────────────────
+const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9 };
+function findNear() {
+  let best = null;
+  let bd = 1e9;
+  for (const s of museum.slots) {
+    const reach = s.room === 'hall' ? 2.4 : REACH[s.kind];
+    if (!reach) continue;
+    const dx = me.x - s.x;
+    const dz = me.z - s.z;
+    const d = Math.hypot(dx, dz);
+    if (d > reach) continue;
+    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo') {
+      if (dx * Math.sin(s.a) + dz * Math.cos(s.a) < 0.4) continue; // 벽 액자는 앞에서만
+    }
+    if (d < bd) {
+      bd = d;
+      best = s;
+    }
+  }
+  return best;
+}
+const nearLabel = (s) => {
+  if (s.kind === 'photo') return s.ref.caption || '사진';
+  if (s.kind === 'bottle') return s.ref.scent || s.ref.album;
+  return s.ref.title;
+};
+
+function openSlot(s) {
+  cardSlot = s;
+  if (s.kind === 'photo') ui.showPhoto(s.ref);
+  else if (s.kind === 'bottle') {
+    const titles = C.SCENES.filter((x) => x.era === s.ref.id).map((x) => x.title);
+    ui.showBottle(s.ref, titles);
+    ui.scentWash(s.ref.look);
+  } else {
+    const era = eraById.get(s.ref.era);
+    ui.showCard({ scene: s.ref, era, day: s.ref.day });
+    if (era) ui.scentWash(era.look);
+  }
 }
 
 function closeCard() {
-  if (cardDay === null) return;
-  cardDay = null;
-  clearTimeout(cardTimer);
+  if (!cardSlot) return;
+  cardSlot = null;
   closeVideo(ui.videoBox());
   sound.duck(false);
   ui.hideCard();
-  if (phase === 'walk') ui.showCtrl(true);
 }
 
-function continueWalk() {
-  closeCard();
-  segment = true;
-  setWalking(true);
-}
-
-function arrive(day) {
-  me = { day0: day, t0: performance.now(), w: 0, sp: speed() };
-  segment = false;
-  sendM();
-  sound.setScene({ walking: false });
-  localStorage.setItem('walk.last', String(Math.floor(day)));
-  if (day >= N) toSummit();
-  else openCard(day);
-}
-
-// ── 전망대 ───────────────────────────────────────────────────
-function toSummit() {
-  phase = 'summit';
-  holding = false;
-  world.setPhase('summit');
-  ui.showSummit({ N, total, next: C.NEXT });
-  if (myN) {
-    valley.setMine(myN);
-    world.lookToward(valley.minePos());
-  }
-}
-
-// 답(you/no)이 오거나 8초가 지날 때까지 버튼을 잠금 — 연타하면 1초 8개 제한에 끊겨 번호 답을 잃음
+// ── 1000일 홀: 불빛 켜기 ─────────────────────────────────────
 function lightUp() {
   ui.summitMsg('');
   if (!net || net.status() !== 'open') {
@@ -160,7 +166,7 @@ function lightUp() {
     return;
   }
   ui.lightLock(true);
-  net.send({ t: 'm', day: N, w: 0, sp: nominal() });
+  net.send({ t: 'm', day: N, w: 0, sp: 4 });
   net.send({ t: 'top' });
   clearTimeout(topWait);
   topWait = setTimeout(() => {
@@ -170,7 +176,7 @@ function lightUp() {
 }
 
 async function saveImage(copy = false) {
-  const snap = world.snapshot(1000, 900, valley.minePos());
+  const snap = museum.snapshot(1000, 900);
   const blob = await makeShareImage(snap, { n: myN || null, day: N, dateText: dateOf(N) });
   if (copy && window.ClipboardItem) {
     try {
@@ -184,40 +190,35 @@ async function saveImage(copy = false) {
   ui.showShare(URL.createObjectURL(blob));
 }
 
+const bump = (n) => {
+  if (!Number.isFinite(n)) return;
+  total = Number.isFinite(total) ? Math.max(total, n) : n;
+  museum.setStars(total);
+  ui.setHallCount(total);
+};
+
 // ── 서버 ─────────────────────────────────────────────────────
+const tupleInfo = (w) => ({ name: w[1], col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a: w[9] ?? 0, v: 0, s: w[10] ?? 0 });
 function startNet() {
-  net = connect({ url: WS_URL, dev, getState: () => ({ day: r2(myDay()), w: me.w, sp: nominal() }) });
+  net = connect({ url: WS_URL, dev, getState: () => ({ day: 1, w: 0, sp: 4, x: r2(me.x), z: r2(me.z), a: r2(me.a) }) });
   net.on('init', (m) => {
-    srvOffset = m.srv - Date.now();
     walkers.clear();
-    for (const w of m.ws || []) {
-      if (w[0] === m.me) continue;
-      walkers.set(w[0], { name: w[1], col: w[2], day0: w[3], t0: w[4], w: w[5], sp: w[6] });
-    }
-    world.myColor(m.col);
-    if (Number.isFinite(m.total)) {
-      total = Number.isFinite(total) ? Math.max(total, m.total) : m.total;
-      valley.setTotal(total);
-      if (phase === 'summit') ui.setSummitCount(total);
-    }
+    for (const w of m.ws || []) if (w[0] !== m.me) walkers.set(w[0], tupleInfo(w));
+    museum.myColor(m.col);
+    bump(m.total);
     ui.setTogether(walkers.count() + 1);
+    sent.v = -1; // 다시 붙으면 내 자리부터 다시 알림
   });
   net.on('j', (m) => {
-    const w = m.w;
-    walkers.set(w[0], { name: w[1], col: w[2], day0: w[3], t0: w[4], w: w[5], sp: w[6] });
+    walkers.set(m.w[0], tupleInfo(m.w));
     ui.setTogether(walkers.count() + 1);
   });
   net.on('l', (m) => {
     walkers.remove(m.id);
     ui.setTogether(walkers.count() + 1);
   });
-  net.on('m', (m) => walkers.set(m.id, { day0: m.day, t0: m.t0, w: m.w, sp: m.sp }));
-  const bump = (n) => {
-    if (!Number.isFinite(n)) return;
-    total = Number.isFinite(total) ? Math.max(total, n) : n;
-    valley.setTotal(total);
-    if (phase === 'summit') ui.setSummitCount(total);
-  };
+  net.on('p', (m) => walkers.set(m.id, { x: m.x, z: m.z, a: m.a, v: m.v }));
+  net.on('e', (m) => walkers.emote(m.id, m.k));
   net.on('top', (m) => bump(m.n));
   net.on('cnt', (m) => bump(m.total));
   net.on('you', (m) => {
@@ -225,8 +226,7 @@ function startNet() {
     myN = m.n;
     localStorage.setItem('walk.n', String(m.n));
     ui.summitResult(m.n, !!m.again);
-    valley.lightMine(m.n, world.lanternPos()).then(() => bump(m.total));
-    world.lookToward(valley.minePos()); // 내 불빛이 떨어지는 쪽으로 돌아섬
+    museum.lightMine(m.n).then(() => bump(m.total));
   });
   net.on('no', (m) => {
     clearTimeout(topWait);
@@ -239,139 +239,78 @@ function startNet() {
   });
 }
 
-let started = false; // [산책 시작]을 누른 뒤(사진 찍기 모드에선 false)
-function begin(fromDay) {
-  started = true;
-  entryDay = fromDay;
-  me = { day0: fromDay, t0: performance.now(), w: 0, sp: speed() };
-  phase = 'walk';
-  world.setPhase('walk');
+function begin() {
+  phase = 'visit';
   ui.hideEntry();
   ui.setSoundIcon(sound.isOn());
   sound.enable();
   startNet();
-  if (fromDay >= N) {
-    arrive(N);
-    return;
-  }
-  ui.showCtrl(true);
-  if (fromDay === 1 && sceneOf.has(1)) openCard(1);
-  if (auto && cardDay === null) setWalking(true);
+  ui.hint(isMobile ? '왼쪽 아래를 끌어서 걸어요 · 화면을 끌면 둘러봐요' : 'WASD 로 걷고, 화면을 끌어 둘러봐요');
+  if (myN) museum.setMine(myN);
 }
 
-// ── 손 · 버튼 ───────────────────────────────────────────────
-canvas.addEventListener('pointerdown', () => {
-  if (phase === 'summit') {
-    ui.summitPanel(true);
-    return;
-  }
-  if (phase !== 'walk') return;
-  holding = true;
-  if (cardDay !== null) closeCard();
-  setWalking(true);
+// ── 버튼 ─────────────────────────────────────────────────────
+$('#near').addEventListener('click', () => nearSlot && openSlot(nearSlot));
+$('#goBtn').addEventListener('click', closeCard);
+$('#vidBtn').addEventListener('click', () => {
+  if (!cardSlot || !cardSlot.ref || !cardSlot.ref.yt) return;
+  openVideo(ui.videoBox(), cardSlot.ref.yt);
+  sound.duck(true);
+  $('#vidBtn').hidden = true;
 });
-const release = () => {
-  if (!holding) return;
-  holding = false;
-  if (!auto && !segment) setWalking(false);
-};
-canvas.addEventListener('pointerup', release);
-canvas.addEventListener('pointercancel', release);
-canvas.addEventListener('pointerleave', release);
-// 앱 전환 · 창 바꿈: 멈추고, 카드의 '저절로 계속'도 취소(돌아와서 한 번 눌러야 다시 걸음)
+for (const b of document.querySelectorAll('#emotes button')) {
+  b.addEventListener('click', () => emote(Number(b.dataset.k)));
+}
+$('#snd').addEventListener('click', () => {
+  sound.setOn(!sound.isOn());
+  ui.setSoundIcon(sound.isOn());
+});
+$('#lightBtn').addEventListener('click', lightUp);
+$('#saveBtn').addEventListener('click', () => saveImage(false));
+$('#copyBtn').addEventListener('click', () => saveImage(true));
+$('#shareClose').addEventListener('click', ui.hideShare);
+// 앱 전환 · 창 바꿈: 멈춤(조이스틱 · 키는 controls 가 놓음)
 const pause = () => {
-  holding = false;
-  segment = false;
-  clearTimeout(cardTimer);
-  if (me.w) setWalking(false);
+  me.moving = false;
+  sendPos(performance.now() + 1000);
 };
 window.addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') pause();
 });
-// 들어오기 화면에서 나갈 땐 쓰지 않음(쓰면 '이어서 걷기' 기록이 1로 지워짐)
-window.addEventListener('pagehide', () => {
-  if (phase !== 'entry') localStorage.setItem('walk.last', String(Math.floor(myDay())));
-});
 
-document.getElementById('goBtn').addEventListener('click', continueWalk);
-document.getElementById('vidBtn').addEventListener('click', () => {
-  const s = sceneOf.get(cardDay);
-  if (!s || !s.yt) return;
-  clearTimeout(cardTimer);
-  openVideo(ui.videoBox(), s.yt);
-  sound.duck(true);
-  document.getElementById('vidBtn').hidden = true;
-});
-document.getElementById('autoBtn').addEventListener('click', () => setAuto(!auto));
-document.getElementById('fastBtn').addEventListener('click', () => setFast(!fast));
-document.getElementById('snd').addEventListener('click', () => {
-  sound.setOn(!sound.isOn());
-  ui.setSoundIcon(sound.isOn());
-});
-document.getElementById('lightBtn').addEventListener('click', lightUp);
-document.getElementById('saveBtn').addEventListener('click', () => saveImage(false));
-document.getElementById('copyBtn').addEventListener('click', () => saveImage(true));
-document.getElementById('stayBtn').addEventListener('click', () => ui.summitPanel(false));
-document.getElementById('shareClose').addEventListener('click', ui.hideShare);
-
-// ── 들어오기 화면 ─────────────────────────────────────────────
-const shot = DEV && (Q.get('shot') || Q.get('summit') === '1');
-if (!shot) {
-  const last = Number(localStorage.getItem('walk.last')) || 0;
-  const list = [];
-  if (last >= N) {
-    list.push({ label: '전망대로 바로 가기', main: true, onClick: () => begin(N) });
-    list.push({ label: '처음부터', onClick: () => begin(1) });
-  } else if (last > 1) {
-    list.push({ label: `${last.toLocaleString('ko-KR')}일부터 이어서 걷기`, main: true, onClick: () => begin(last) });
-    list.push({ label: '처음부터', onClick: () => begin(1) });
-  } else {
-    list.push({ label: '산책 시작', main: true, onClick: () => begin(1) });
-  }
-  ui.entryButtons(list);
+// ── 들어오기 화면 · 사진 찍기 모드 ─────────────────────────────
+const SHOTS = {
+  lobby: { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, p: 0.16 },
+  hall: { x: 0, z: 6.6, a: Math.PI, p: -0.12 },
+  '2024': { x: -13.6, z: 0.5, a: -Math.PI / 2, p: 0.12 },
+  '2025': { x: 0.5, z: -13.6, a: Math.PI, p: 0.12 },
+  '2026': { x: 13.6, z: 0.5, a: Math.PI / 2, p: 0.12 },
+};
+const shot = DEV && Q.get('shot') && SHOTS[Q.get('shot')];
+if (shot) {
+  document.getElementById('entry').hidden = true;
+  Object.assign(me, { x: shot.x, z: shot.z, a: shot.a });
+  yaw = shot.a;
+  pitch = shot.p;
+  phase = 'shot';
+} else {
+  ui.entryButtons([{ label: '관람 시작', main: true, onClick: begin }]);
   fetch(STATS_URL, { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((s) => {
       ui.entryStats(s);
-      if (s && Number.isFinite(s.total)) {
-        total = s.total;
-        valley.setTotal(total);
-      }
+      if (s && Number.isFinite(s.total)) bump(s.total);
     })
     .catch(() => ui.entryStats(null));
-} else {
-  document.getElementById('entry').hidden = true;
-  if (Q.get('shot')) {
-    entryDay = Math.min(N, Math.max(1, Number(Q.get('shot'))));
-    me.day0 = entryDay;
-    phase = 'walk';
-    world.setPhase('walk');
-  }
-  if (Q.get('summit') === '1') {
-    me.day0 = N;
-    phase = 'summit';
-    world.setPhase('summit');
-  }
-  if (Q.get('others')) {
-    const k = Number(Q.get('others'));
-    for (let i = 0; i < k; i++) {
-      walkers.set('t' + i, { name: `시험 손님 ${i + 1}`, col: i % 8, day0: Math.max(1, me.day0 - 1 - i * 1.5), t0: 0, w: 0, sp: 4 });
-    }
-  }
 }
-
-if (DEV && Q.get('total')) {
-  total = Number(Q.get('total'));
-  valley.setTotal(total);
-}
+if (DEV && Q.get('stars')) bump(Number(Q.get('stars')));
 
 // ── 그리기 ───────────────────────────────────────────────────
 let frames = 0;
 let last = performance.now();
+let frozen = false;
 let lastLook = '';
-let hintShown = false;
-let frozen = false; // 시험용: 창 여러 개를 띄울 때 그리기만 멈춤(연결 · 걷기 계산은 그대로)
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
@@ -379,34 +318,56 @@ function loop(now) {
     requestAnimationFrame(loop);
     return;
   }
-  if (phase === 'walk' && me.w) {
-    const target = nextStop(me.day0, stops, N);
-    if (myDay(now) >= target - 1e-6) arrive(target);
+  if (phase === 'visit') {
+    const inp = controls.read();
+    const look = controls.look();
+    yaw += look.dYaw;
+    pitch = Math.min(0.75, Math.max(-0.5, pitch + look.dPitch));
+    // 홀에선 시선이 천천히 위로(별 천장이 보이게), 다른 방에선 다시 앞으로 — 끌고 있을 땐 그대로
+    if (!look.dragging) pitch += ((room === 'hall' ? -0.12 : 0.16) - pitch) * Math.min(1, dt * 0.8);
+    if (inp.mx || inp.mz) {
+      standUp();
+      const sp = SPEED * (inp.run ? 1.6 : 1) * dt;
+      const fx = Math.sin(yaw);
+      const fz = Math.cos(yaw);
+      const dx = (fx * inp.mz - Math.cos(yaw) * inp.mx) * sp;
+      const dz = (fz * inp.mz + Math.sin(yaw) * inp.mx) * sp;
+      const np = move(me, dx, dz);
+      me.moving = Math.hypot(np.x - me.x, np.z - me.z) > 1e-4;
+      me.x = np.x;
+      me.z = np.z;
+      if (Math.hypot(dx, dz) > 1e-5) me.a = angLerp(me.a, Math.atan2(dx, dz), Math.min(1, dt * 10));
+      if (!look.dragging && inp.mz > 0.3) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.6)); // 앞으로 걸으면 카메라가 천천히 뒤로 붙음
+    } else me.moving = false;
+    sendPos(now);
+    // 가까운 액자
+    const s = findNear();
+    if (s !== nearSlot) {
+      nearSlot = s;
+      ui.nearButton(s && !cardSlot ? nearLabel(s) : null);
+    } else if (!s && cardSlot) {
+      // 카드를 연 채 멀어지면 닫음
+      if (Math.hypot(me.x - cardSlot.x, me.z - cardSlot.z) > 4) closeCard();
+    }
+    if (cardSlot && nearSlot && !document.getElementById('near').hidden) ui.nearButton(null);
+    if (!cardSlot && nearSlot && document.getElementById('near').hidden) ui.nearButton(nearLabel(nearSlot));
+    // 방이 바뀌면: 이름 · 소리 · 홀 화면
+    const r = roomAt(me.x, me.z) || room;
+    if (r !== room) {
+      room = r;
+      ui.hallPanel(room === 'hall', { total, next: C.NEXT });
+    }
   }
-  const d = phase === 'summit' ? N : myDay(now);
-  world.setPlayer(d, phase === 'walk' && me.w === 1, dt);
-  walkers.update(Date.now() + srvOffset, world.camera, stops, N, dt, world.night());
-  valley.update(dt, world.night());
-  world.render(dt);
-  ui.setDate(d);
-  // 전망대: 내 불빛 위에 '내 불빛'
-  if (phase === 'summit' && valley.mineShown()) {
-    const mp = valley.minePos();
-    const v = mp.clone().project(world.camera);
-    if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) {
-      ui.mineTag(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight);
-    } else ui.mineTag(null);
-  } else if (frames % 30 === 0) ui.mineTag(null);
-  // 멈춰 있고 카드도 없으면 '누르고 있으면 걸어요'(저절로 걷기가 켜져 있어도 — 앱 전환 뒤 멈춘 경우)
-  const wantHint = started && phase === 'walk' && !me.w && cardDay === null;
-  if (wantHint !== hintShown) {
-    hintShown = wantHint;
-    ui.showHint(wantHint);
-  }
-  const look = eraAt(d).look;
+  ui.setRoom(room, N);
+  museum.setView(yaw, pitch);
+  museum.setPlayer({ ...me }, dt);
+  if (me.emote === 0 || me.emote === 2) me.emote = null;
+  walkers.update(museum.camera, dt);
+  museum.render(dt);
+  const look = ROOM_LOOK[room] || 'forest';
   if (look !== lastLook || frames % 60 === 0) {
     lastLook = look;
-    sound.setScene({ look, night: world.night() });
+    sound.setScene({ look, night: room === 'hall' || room === '2026' ? 1 : 0.35, walking: me.moving });
   }
   frames++;
   requestAnimationFrame(loop);
@@ -416,20 +377,28 @@ requestAnimationFrame(loop);
 if (DEV) {
   window.__walk = {
     ready: () => frames > 8,
-    info: () => world.info(),
-    eras: () => C.ERAS,
+    info: () => museum.info(),
     N: () => N,
-    myDay: () => myDay(),
-    walking: () => me.w === 1,
-    phase: () => phase,
+    pos: () => ({ x: me.x, z: me.z, a: me.a }),
+    room: () => room,
+    moving: () => me.moving,
+    sitting: () => me.sitting,
     othersCount: () => walkers.count(),
-    othersDays: () => walkers.days(Date.now() + srvOffset, stops, N),
+    othersPos: () => walkers.positions(),
     status: () => (net ? net.status() : 'none'),
-    cards: () => shown.slice(),
-    expectedCards: () => C.SCENES.filter((s) => s.day < N).map((s) => s.title),
-    dropNet: () => net && net.drop(),
-    setAuto,
     cardOpen: () => ui.cardOpen(),
+    cardTitle: () => document.querySelector('#card h2').textContent,
+    near: () => (nearSlot ? nearLabel(nearSlot) : null),
+    slots: () => museum.slots.map((s) => ({ kind: s.kind, room: s.room, x: s.x, z: s.z, a: s.a, title: s.ref && (s.ref.title || s.ref.caption || s.ref.scent) })),
+    tp: (x, z, a) => {
+      me.x = x;
+      me.z = z;
+      if (a != null) {
+        me.a = a;
+        yaw = a;
+      }
+    },
+    dropNet: () => net && net.drop(),
     freeze: (v) => {
       frozen = !!v;
     },

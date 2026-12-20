@@ -1,18 +1,12 @@
-// 같이 걷는 다른 리마인 — 한 번에 그림(InstancedMesh), 가까운 6명만 이름표
+// 같은 방에 있는 다른 관람객 — 받은 자리로 부드럽게 따라가고, 앉기 · 인사 · 박수를 보여 줌. 가까운 6명만 이름표.
 import * as THREE from 'three';
 import { avatarParts, COLORS, LANTERN } from './avatar.js';
-import { posAt } from './walkmodel.js';
 import { dotTexture } from './gfx.js';
 
 const CAP = 64;
+const EMOTE_WORD = { 0: '인사', 2: '박수' };
 
-function laneOf(wid) {
-  let h = 2166136261;
-  for (const ch of String(wid)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
-  return (((h >>> 0) % 1000) / 1000 - 0.5) * 1.1; // 길 폭 안에서 -0.55 ~ 0.55m
-}
-
-export function createWalkers(scene, trail, labelsEl) {
+export function createWalkers(scene, labelsEl) {
   const parts = avatarParts();
   const mk = (geom, mat) => {
     const m = new THREE.InstancedMesh(geom, mat, CAP);
@@ -29,8 +23,7 @@ export function createWalkers(scene, trail, labelsEl) {
   const glowPos = new Float32Array(CAP * 3);
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
   glowGeo.setDrawRange(0, 0);
-  const glowMat = new THREE.PointsMaterial({ color: '#ffcf8a', map: dotTexture(64), size: 0.9, transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending });
-  const glow = new THREE.Points(glowGeo, glowMat);
+  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ color: '#ffcf8a', map: dotTexture(64), size: 0.8, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   glow.frustumCulled = false;
   scene.add(glow);
 
@@ -43,26 +36,37 @@ export function createWalkers(scene, trail, labelsEl) {
     tags.push(el);
   }
 
-  const list = new Map(); // wid → {name, col, day0, t0, w, sp, lane, ph}
+  // wid → {name, col, x, z, a, v, s, cx, cz, ca, ph, ek, et}
+  const list = new Map();
   const tmp = new THREE.Object3D();
   const c = new THREE.Color();
   const lp = new THREE.Vector3();
   const sp = new THREE.Vector3();
+  let clock = 0;
 
-  function update(nowSrv, camera, stops, top, dt, night = 0) {
+  function update(camera, dt) {
+    clock += dt;
     let i = 0;
     const near = [];
+    const k = 1 - Math.exp(-dt * 4);
     for (const [, w] of list) {
       if (i >= CAP) break;
-      const day = posAt(w, nowSrv, stops, top);
-      const moving = Math.abs(day - posAt(w, nowSrv - 120, stops, top)) > 1e-4;
-      const p = trail.pointAt(day);
-      const dir = trail.dirAt(day);
-      const x = p.x - dir.z * w.lane;
-      const z = p.z + dir.x * w.lane;
-      if (moving) w.ph += dt * 7.5;
-      tmp.position.set(x, p.y + 0.05 + (moving ? 0.045 * Math.abs(Math.sin(w.ph)) : 0), z);
-      tmp.rotation.set(0, Math.atan2(dir.x, dir.z), moving ? 0.05 * Math.sin(w.ph) : 0);
+      const dx = w.x - w.cx;
+      const dz = w.z - w.cz;
+      const gap = Math.hypot(dx, dz);
+      w.cx += dx * k;
+      w.cz += dz * k;
+      const da = Math.atan2(Math.sin(w.a - w.ca), Math.cos(w.a - w.ca));
+      w.ca += da * k;
+      const moving = gap > 0.06 || w.v === 1;
+      if (moving && !w.s) w.ph += dt * 8;
+      let y = w.s ? -0.32 : moving ? 0.045 * Math.abs(Math.sin(w.ph)) : 0;
+      let rz = moving && !w.s ? 0.05 * Math.sin(w.ph) : 0;
+      const et = clock - w.et;
+      if (w.ek === 0 && et < 1.2) rz = Math.sin(et * 14) * 0.12;
+      if (w.ek === 2 && et < 1.2) y += Math.abs(Math.sin(et * 12)) * 0.08;
+      tmp.position.set(w.cx, y, w.cz);
+      tmp.rotation.set(0, w.ca, rz);
       tmp.scale.setScalar(1);
       tmp.updateMatrix();
       body.setMatrixAt(i, tmp.matrix);
@@ -75,7 +79,10 @@ export function createWalkers(scene, trail, labelsEl) {
       glowPos[i * 3 + 1] = lp.y;
       glowPos[i * 3 + 2] = lp.z;
       const d2 = camera.position.distanceToSquared(tmp.position);
-      if (d2 < 25 * 25) near.push({ x, y: p.y + 1.45, z, name: w.name, d2 });
+      if (d2 < 16 * 16) {
+        const word = et < 1.6 && EMOTE_WORD[w.ek] ? ` · ${EMOTE_WORD[w.ek]}` : '';
+        near.push({ x: w.cx, y: (w.s ? 1.1 : 1.45), z: w.cz, name: w.name + word, d2 });
+      }
       i++;
     }
     for (const m of [body, head, frame, core]) {
@@ -85,33 +92,46 @@ export function createWalkers(scene, trail, labelsEl) {
     if (body.instanceColor) body.instanceColor.needsUpdate = true;
     glowGeo.setDrawRange(0, i);
     glowGeo.getAttribute('position').needsUpdate = true;
-    glowMat.opacity = 0.2 + 0.5 * night;
 
     near.sort((a, b) => a.d2 - b.d2);
     const W = window.innerWidth;
     const H = window.innerHeight;
-    tags.forEach((el, k) => {
-      const n = near[k];
-      if (!n) {
+    tags.forEach((el, n) => {
+      const t = near[n];
+      if (!t) {
         el.style.display = 'none';
         return;
       }
-      sp.set(n.x, n.y, n.z).project(camera);
+      sp.set(t.x, t.y, t.z).project(camera);
       if (sp.z > 1 || Math.abs(sp.x) > 1.1 || Math.abs(sp.y) > 1.1) {
         el.style.display = 'none';
         return;
       }
       el.style.display = 'block';
-      if (el.textContent !== n.name) el.textContent = n.name;
+      if (el.textContent !== t.name) el.textContent = t.name;
       el.style.transform = `translate(${((sp.x + 1) / 2) * W}px, ${((1 - sp.y) / 2) * H}px) translate(-50%, -100%)`;
-      el.style.opacity = String(Math.max(0.35, 1 - Math.sqrt(n.d2) / 25));
+      el.style.opacity = String(Math.max(0.4, 1 - Math.sqrt(t.d2) / 16));
     });
   }
 
   return {
     set(wid, info) {
       const old = list.get(wid);
-      list.set(wid, { ...(old || {}), ...info, lane: old ? old.lane : laneOf(wid), ph: old ? old.ph : Math.random() * 6 });
+      const w = { ek: -1, et: -9, ph: Math.random() * 6, s: 0, v: 0, x: 0, z: 0, a: 0, ...(old || {}), ...info };
+      if (!old) {
+        w.cx = w.x;
+        w.cz = w.z;
+        w.ca = w.a;
+      }
+      list.set(wid, w);
+    },
+    emote(wid, k) {
+      const w = list.get(wid);
+      if (!w) return;
+      w.ek = k;
+      w.et = clock;
+      if (k === 1) w.s = 1;
+      if (k === 3) w.s = 0;
     },
     remove(wid) {
       list.delete(wid);
@@ -120,7 +140,7 @@ export function createWalkers(scene, trail, labelsEl) {
       list.clear();
     },
     count: () => list.size,
-    days: (nowSrv, stops, top) => [...list.values()].map((w) => posAt(w, nowSrv, stops, top)),
+    positions: () => [...list.values()].map((w) => ({ x: w.cx, z: w.cz, s: w.s })),
     update,
   };
 }
