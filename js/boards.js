@@ -28,13 +28,12 @@ export function boardText(ref) {
   if (id === 'map') {
     return {
       title: '관 안내도',
-      sub: '가운데 1000일 홀에서 세 관으로, 로비 양옆으로 두 관',
+      sub: '가운데 1000일 홀에서 세 관으로, 로비 동쪽으로 안원잘부관',
       lines: [
         `${ROOM_NAME.hall} · 별 천장과 내 불빛`,
         `${ROOM_NAME.history} · 데뷔부터 1000일까지 큰 날`,
         `${ROOM_NAME.album} · 앨범마다 메인 향`,
         `${ROOM_NAME.awards} · 트로피와 수상 기록`,
-        `${ROOM_NAME.photo} · 리마인이 모은 사진`,
         `${ROOM_NAME.aw} · 원이의 웹예능 채널`,
       ],
     };
