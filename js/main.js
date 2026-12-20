@@ -1,65 +1,404 @@
-// 시작 파일 — 세계를 만들고 그림을 돌림. (화면 흐름은 5단계에서 붙임)
+// 시작 파일 — 들어오기 → 걷기(장면에서 멈춤) → 전망대 → 그림
 import { makeTrail } from './trail.js';
-import { dayAt } from './days.js';
+import { dayAt, dateOf } from './days.js';
+import { WALK_SPEED, FAST_SPEED, posAt, nextStop } from './walkmodel.js';
 import { createWorld } from './world.js';
 import { createWalkers } from './walkers.js';
 import { createValley } from './valley.js';
+import { connect } from './net.js';
+import { createSound } from './sound.js';
+import { openVideo, closeVideo } from './yt.js';
+import { makeShareImage } from './share.js';
+import * as ui from './ui.js';
+import { DEV, WS_URL, STATS_URL, FAST, AUTO, Q } from './config.js';
+import * as C from './content.js';
 
-let C;
-try {
-  C = await import('./content.js');
-} catch {
-  C = await import('./content.stub.js');
-}
-
-const q = new URLSearchParams(location.search);
-const local = ['localhost', '127.0.0.1'].includes(location.hostname);
-const dev = local && q.get('dev') === '1';
+// 오늘 = 들어올 때의 한국 날짜(걷는 중에 자정이 지나도 길 길이는 그대로)
 const N = Math.max(2, dayAt(Date.now()));
 const trail = makeTrail(N);
 const isMobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
+const sceneOf = new Map(C.SCENES.map((s) => [s.day, s]));
 const stops = C.SCENES.map((s) => s.day).filter((d) => d > 1 && d < N);
+const eraAt = (day) => {
+  let e = C.ERAS[0];
+  for (const x of C.ERAS) if (x.start <= day) e = x;
+  return e;
+};
 
-const world = await createWorld({ canvas: document.getElementById('scene'), trail, eras: C.ERAS, scenes: C.SCENES, isMobile });
+let dev = localStorage.getItem('walk.dev');
+if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
+  const abc = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  const r = crypto.getRandomValues(new Uint8Array(16));
+  dev = Array.from(r, (v) => abc[v % abc.length]).join('');
+  localStorage.setItem('walk.dev', dev);
+}
+
+ui.build();
+const canvas = document.getElementById('scene');
+const world = await createWorld({ canvas, trail, eras: C.ERAS, scenes: C.SCENES, isMobile });
 const walkers = createWalkers(world.scene, trail, document.getElementById('labels'));
 const valley = createValley(world.scene, trail, world.renderer.getPixelRatio());
+const sound = createSound();
 
-let day = 1;
-if (dev && q.get('shot')) {
-  day = Math.min(N, Math.max(1, Number(q.get('shot'))));
-  world.setPhase('walk');
+// ── 상태 ─────────────────────────────────────────────────────
+let phase = 'entry';
+let me = { day0: 1, t0: performance.now(), w: 0, sp: WALK_SPEED };
+let entryDay = 1;
+let auto = AUTO;
+let fast = false;
+let holding = false;
+let segment = false; // [계속 걷기]: 다음 장면까지 저절로
+let cardDay = null;
+let cardTimer = null;
+let total = NaN;
+let myN = Number(localStorage.getItem('walk.n')) || 0;
+let srvOffset = 0;
+let net = null;
+let topWait = null;
+const shown = [];
+
+const nominal = () => (fast ? FAST_SPEED : WALK_SPEED);
+const speed = () => nominal() * FAST;
+const myDay = (t = performance.now()) => (phase === 'entry' ? entryDay : posAt(me, t, stops, N));
+const r2 = (v) => Math.round(v * 100) / 100;
+
+function sendM() {
+  if (net) net.send({ t: 'm', day: r2(me.day0), w: me.w, sp: nominal() });
 }
-if (dev && q.get('summit') === '1') {
-  day = N;
-  world.setPhase('summit');
+
+function setWalking(on) {
+  const t = performance.now();
+  const d = myDay(t);
+  if (on && d >= N) return;
+  if (!!me.w === on && me.sp === speed()) return;
+  me = { day0: d, t0: t, w: on ? 1 : 0, sp: speed() };
+  sendM();
+  sound.setScene({ walking: on });
+  if (!on) localStorage.setItem('walk.last', String(Math.floor(d)));
 }
-if (dev && q.get('total')) valley.setTotal(Number(q.get('total')));
-if (dev && q.get('others')) {
-  const k = Number(q.get('others'));
-  for (let i = 0; i < k; i++) {
-    walkers.set('t' + i, { name: `시험 손님 ${i + 1}`, col: i % 8, day0: Math.max(1, day - 1 - i * 1.5), t0: 0, w: 0, sp: 4 });
+
+function setAuto(v) {
+  auto = v;
+  ui.setToggle('#autoBtn', v);
+  if (v && phase === 'walk' && cardDay === null) setWalking(true);
+  if (v && cardDay !== null) armCardTimer();
+  if (!v && !holding && !segment) setWalking(false);
+}
+
+function setFast(v) {
+  fast = v;
+  ui.setToggle('#fastBtn', v);
+  if (me.w) {
+    me = { day0: myDay(), t0: performance.now(), w: 1, sp: speed() };
+    sendM();
   }
 }
 
+// ── 장면 카드 ─────────────────────────────────────────────────
+function armCardTimer() {
+  clearTimeout(cardTimer);
+  cardTimer = setTimeout(() => {
+    if (cardDay !== null && ui.videoBox().hidden) continueWalk();
+  }, 7000 / FAST);
+}
+
+function openCard(day) {
+  const s = sceneOf.get(day);
+  if (!s) return;
+  cardDay = day;
+  shown.push(s.title);
+  ui.showCard({ scene: s, era: eraAt(day), day });
+  if (auto) armCardTimer();
+}
+
+function closeCard() {
+  if (cardDay === null) return;
+  cardDay = null;
+  clearTimeout(cardTimer);
+  closeVideo(ui.videoBox());
+  sound.duck(false);
+  ui.hideCard();
+  if (phase === 'walk') ui.showCtrl(true);
+}
+
+function continueWalk() {
+  closeCard();
+  segment = true;
+  setWalking(true);
+}
+
+function arrive(day) {
+  me = { day0: day, t0: performance.now(), w: 0, sp: speed() };
+  segment = false;
+  sendM();
+  sound.setScene({ walking: false });
+  localStorage.setItem('walk.last', String(Math.floor(day)));
+  if (day >= N) toSummit();
+  else openCard(day);
+}
+
+// ── 전망대 ───────────────────────────────────────────────────
+function toSummit() {
+  phase = 'summit';
+  holding = false;
+  world.setPhase('summit');
+  ui.showSummit({ N, total, next: C.NEXT });
+  if (myN) valley.setMine(myN);
+}
+
+function lightUp() {
+  ui.summitMsg('');
+  if (!net || net.status() !== 'open') {
+    ui.summitMsg('지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.');
+    return;
+  }
+  net.send({ t: 'm', day: N, w: 0, sp: nominal() });
+  net.send({ t: 'top' });
+  clearTimeout(topWait);
+  topWait = setTimeout(() => ui.summitMsg('지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.'), 8000);
+}
+
+async function saveImage(copy = false) {
+  const snap = world.snapshot(1000, 900);
+  const blob = await makeShareImage(snap, { n: myN || null, day: N, dateText: dateOf(N) });
+  if (copy && window.ClipboardItem) {
+    try {
+      await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': blob })]);
+      ui.summitMsg('그림을 복사했어요. 글쓰기 칸에 붙여 넣으면 돼요.');
+      return;
+    } catch {
+      /* 복사가 안 되면 저장 창으로 */
+    }
+  }
+  ui.showShare(URL.createObjectURL(blob));
+}
+
+// ── 서버 ─────────────────────────────────────────────────────
+function startNet() {
+  net = connect({ url: WS_URL, dev, getState: () => ({ day: r2(myDay()), w: me.w, sp: nominal() }) });
+  net.on('init', (m) => {
+    srvOffset = m.srv - Date.now();
+    walkers.clear();
+    for (const w of m.ws || []) {
+      if (w[0] === m.me) continue;
+      walkers.set(w[0], { name: w[1], col: w[2], day0: w[3], t0: w[4], w: w[5], sp: w[6] });
+    }
+    world.myColor(m.col);
+    if (Number.isFinite(m.total)) {
+      total = Number.isFinite(total) ? Math.max(total, m.total) : m.total;
+      valley.setTotal(total);
+      if (phase === 'summit') ui.setSummitCount(total);
+    }
+    ui.setTogether(walkers.count() + 1);
+  });
+  net.on('j', (m) => {
+    const w = m.w;
+    walkers.set(w[0], { name: w[1], col: w[2], day0: w[3], t0: w[4], w: w[5], sp: w[6] });
+    ui.setTogether(walkers.count() + 1);
+  });
+  net.on('l', (m) => {
+    walkers.remove(m.id);
+    ui.setTogether(walkers.count() + 1);
+  });
+  net.on('m', (m) => walkers.set(m.id, { day0: m.day, t0: m.t0, w: m.w, sp: m.sp }));
+  const bump = (n) => {
+    if (!Number.isFinite(n)) return;
+    total = Number.isFinite(total) ? Math.max(total, n) : n;
+    valley.setTotal(total);
+    if (phase === 'summit') ui.setSummitCount(total);
+  };
+  net.on('top', (m) => bump(m.n));
+  net.on('cnt', (m) => bump(m.total));
+  net.on('you', (m) => {
+    clearTimeout(topWait);
+    myN = m.n;
+    localStorage.setItem('walk.n', String(m.n));
+    ui.summitResult(m.n, !!m.again);
+    valley.lightMine(m.n, world.lanternPos()).then(() => bump(m.total));
+  });
+  net.on('no', (m) => {
+    clearTimeout(topWait);
+    const say = {
+      fast: '조금 더 천천히 걸어 올라와 주세요.',
+      nostart: '입구에서부터 걸어 올라오면 번호를 받을 수 있어요.',
+    };
+    ui.summitMsg(say[m.why] || '지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.');
+  });
+  net.on('close', () => {
+    walkers.clear();
+    ui.setTogether(1);
+  });
+}
+
+function begin(fromDay) {
+  entryDay = fromDay;
+  me = { day0: fromDay, t0: performance.now(), w: 0, sp: speed() };
+  phase = 'walk';
+  world.setPhase('walk');
+  ui.hideEntry();
+  ui.setSoundIcon(sound.isOn());
+  sound.enable();
+  startNet();
+  if (fromDay >= N) {
+    arrive(N);
+    return;
+  }
+  ui.showCtrl(true);
+  if (fromDay === 1 && sceneOf.has(1)) openCard(1);
+  if (auto && cardDay === null) setWalking(true);
+}
+
+// ── 손 · 버튼 ───────────────────────────────────────────────
+canvas.addEventListener('pointerdown', () => {
+  if (phase === 'summit') {
+    ui.summitPanel(true);
+    return;
+  }
+  if (phase !== 'walk') return;
+  holding = true;
+  if (cardDay !== null) closeCard();
+  setWalking(true);
+});
+const release = () => {
+  if (!holding) return;
+  holding = false;
+  if (!auto && !segment) setWalking(false);
+};
+canvas.addEventListener('pointerup', release);
+canvas.addEventListener('pointercancel', release);
+canvas.addEventListener('pointerleave', release);
+const pause = () => {
+  holding = false;
+  segment = false;
+  if (me.w) setWalking(false);
+};
+window.addEventListener('blur', pause);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') pause();
+});
+window.addEventListener('pagehide', () => localStorage.setItem('walk.last', String(Math.floor(myDay()))));
+
+document.getElementById('goBtn').addEventListener('click', continueWalk);
+document.getElementById('vidBtn').addEventListener('click', () => {
+  const s = sceneOf.get(cardDay);
+  if (!s || !s.yt) return;
+  clearTimeout(cardTimer);
+  openVideo(ui.videoBox(), s.yt);
+  sound.duck(true);
+  document.getElementById('vidBtn').hidden = true;
+});
+document.getElementById('autoBtn').addEventListener('click', () => setAuto(!auto));
+document.getElementById('fastBtn').addEventListener('click', () => setFast(!fast));
+document.getElementById('snd').addEventListener('click', () => {
+  sound.setOn(!sound.isOn());
+  ui.setSoundIcon(sound.isOn());
+});
+document.getElementById('lightBtn').addEventListener('click', lightUp);
+document.getElementById('saveBtn').addEventListener('click', () => saveImage(false));
+document.getElementById('copyBtn').addEventListener('click', () => saveImage(true));
+document.getElementById('stayBtn').addEventListener('click', () => ui.summitPanel(false));
+document.getElementById('shareClose').addEventListener('click', ui.hideShare);
+
+// ── 들어오기 화면 ─────────────────────────────────────────────
+const shot = DEV && (Q.get('shot') || Q.get('summit') === '1');
+if (!shot) {
+  const last = Number(localStorage.getItem('walk.last')) || 0;
+  const list = [];
+  if (last >= N) {
+    list.push({ label: '전망대로 바로 가기', main: true, onClick: () => begin(N) });
+    list.push({ label: '처음부터', onClick: () => begin(1) });
+  } else if (last > 1) {
+    list.push({ label: `${last.toLocaleString('ko-KR')}일부터 이어서 걷기`, main: true, onClick: () => begin(last) });
+    list.push({ label: '처음부터', onClick: () => begin(1) });
+  } else {
+    list.push({ label: '산책 시작', main: true, onClick: () => begin(1) });
+  }
+  ui.entryButtons(list);
+  fetch(STATS_URL, { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((s) => {
+      ui.entryStats(s);
+      if (s && Number.isFinite(s.total)) {
+        total = s.total;
+        valley.setTotal(total);
+      }
+    })
+    .catch(() => ui.entryStats(null));
+} else {
+  document.getElementById('entry').hidden = true;
+  if (Q.get('shot')) {
+    entryDay = Math.min(N, Math.max(1, Number(Q.get('shot'))));
+    me.day0 = entryDay;
+    phase = 'walk';
+    world.setPhase('walk');
+  }
+  if (Q.get('summit') === '1') {
+    me.day0 = N;
+    phase = 'summit';
+    world.setPhase('summit');
+  }
+  if (Q.get('others')) {
+    const k = Number(Q.get('others'));
+    for (let i = 0; i < k; i++) {
+      walkers.set('t' + i, { name: `시험 손님 ${i + 1}`, col: i % 8, day0: Math.max(1, me.day0 - 1 - i * 1.5), t0: 0, w: 0, sp: 4 });
+    }
+  }
+}
+
+if (DEV && Q.get('total')) {
+  total = Number(Q.get('total'));
+  valley.setTotal(total);
+}
+
+// ── 그리기 ───────────────────────────────────────────────────
 let frames = 0;
 let last = performance.now();
+let lastLook = '';
+let hintShown = false;
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  world.setPlayer(day, false, dt);
-  walkers.update(Date.now(), world.camera, stops, N, dt, world.night());
+  if (phase === 'walk' && me.w) {
+    const target = nextStop(me.day0, stops, N);
+    if (myDay(now) >= target - 1e-6) arrive(target);
+  }
+  const d = phase === 'summit' ? N : myDay(now);
+  world.setPlayer(d, phase === 'walk' && me.w === 1, dt);
+  walkers.update(Date.now() + srvOffset, world.camera, stops, N, dt, world.night());
   valley.update(dt, world.night());
   world.render(dt);
+  ui.setDate(d);
+  // 멈춰 있고 카드도 없으면 '누르고 있으면 걸어요'
+  const wantHint = phase === 'walk' && !me.w && cardDay === null && !auto;
+  if (wantHint !== hintShown) {
+    hintShown = wantHint;
+    ui.showHint(wantHint);
+  }
+  const look = eraAt(d).look;
+  if (look !== lastLook || frames % 60 === 0) {
+    lastLook = look;
+    sound.setScene({ look, night: world.night() });
+  }
   frames++;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 
-if (dev) {
+if (DEV) {
   window.__walk = {
     ready: () => frames > 8,
     info: () => world.info(),
     eras: () => C.ERAS,
     N: () => N,
+    myDay: () => myDay(),
+    walking: () => me.w === 1,
+    phase: () => phase,
+    othersCount: () => walkers.count(),
+    othersDays: () => walkers.days(Date.now() + srvOffset, stops, N),
+    status: () => (net ? net.status() : 'none'),
+    cards: () => shown.slice(),
+    expectedCards: () => C.SCENES.filter((s) => s.day < N).map((s) => s.title),
+    dropNet: () => net && net.drop(),
+    setAuto,
   };
 }

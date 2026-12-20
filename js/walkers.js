@@ -120,6 +120,7 @@ export function createWalkers(scene, trail, labelsEl) {
       list.clear();
     },
     count: () => list.size,
+    days: (nowSrv, stops, top) => [...list.values()].map((w) => posAt(w, nowSrv, stops, top)),
     update,
   };
 }

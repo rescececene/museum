@@ -561,7 +561,9 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
     const m4 = new THREE.Matrix4();
     const addSign = (pos, ry, li, h = 1.15) => {
       m4.makeRotationY(ry).setPosition(pos.x, pos.y, pos.z);
-      posts.push(paint(new THREE.BoxGeometry(0.09, h + 0.2, 0.09).translate(0, (h + 0.2) / 2, -0.04), '#5a3f28').applyMatrix4(m4));
+      for (const sx of [-0.4, 0.4]) {
+        posts.push(paint(new THREE.BoxGeometry(0.08, h + 0.2, 0.08).translate(sx, (h + 0.2) / 2, -0.09), '#5a3f28').applyMatrix4(m4));
+      }
       posts.push(paint(new THREE.BoxGeometry(1.06, 0.56, 0.05).translate(0, h, -0.03), '#4e3622').applyMatrix4(m4));
       const f = new THREE.PlaneGeometry(1.0, 0.5).translate(0, h, 0.0);
       const [u0, v0, u1, v1] = atlas.uv(li);
@@ -770,12 +772,35 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
   }
   window.addEventListener('resize', resize);
 
+  // 결과 그림용: 내 뒤 위쪽에서 골짜기 불빛을 넓게(가로 그림). 잠깐 캔버스 크기를 바꿔 한 번 그리고 되돌림.
+  function snapshot(w, h) {
+    const pr = renderer.getPixelRatio();
+    const size = renderer.getSize(new THREE.Vector2());
+    const cam = new THREE.PerspectiveCamera(56, w / h, 0.1, 2000);
+    const o = new THREE.Vector3(out0.x, 0, out0.y);
+    cam.position.set(standAt.x - o.x * 3.4, standAt.y + 5.4, standAt.z - o.z * 3.4);
+    cam.lookAt(standAt.x + o.x * 40, standAt.y + 5.4 - 40 * Math.tan(0.46), standAt.z + o.z * 40);
+    renderer.setPixelRatio(1);
+    renderer.setSize(w, h, false);
+    sky.position.copy(cam.position);
+    stars.position.copy(cam.position);
+    renderer.render(scene, cam);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h);
+    renderer.setPixelRatio(pr);
+    renderer.setSize(size.x, size.y, false);
+    return c;
+  }
+
   return {
     renderer,
     scene,
     camera,
     trail,
     deck: deckC,
+    snapshot,
     setPlayer,
     setPhase(p) {
       phase = p;
