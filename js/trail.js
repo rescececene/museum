@@ -123,7 +123,8 @@ export function makeTrail(N) {
       const k = smooth(1.6, 6, n.d); // 길 폭 안은 길 높이 그대로(평평한 길바닥)
       h = n.y + (h - n.y) * k;
     }
-    const sea = smooth(SEA_X - 7, SEA_X, x);
+    // 바다로 천천히 내려감(넓게 → 물가 선이 계단처럼 안 보임). 물가 선은 x ≈ 94.
+    const sea = smooth(SEA_X - 9, SEA_X + 15, x);
     return h + (-2.2 - h) * sea;
   }
 
