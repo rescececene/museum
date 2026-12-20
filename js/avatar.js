@@ -14,6 +14,7 @@ const SIZE = 1.16; // 병 · 꽃 크기 배율
 export const LANTERN = new THREE.Vector3(SX, BOTTLE_Y + 0.08, SZ); // 빛나는 가운데(병 속) — 이름은 예전 등불 그대로
 export const GLOW = '#ffb6cb'; // 응원봉 빛(분홍)
 
+export const SIT_DROP = 0.3; // 앉으면 윗몸(머리 · 팔 · 응원봉)이 이만큼 내려옴 — 다리는 접혀 앞으로
 export const SHOULDER_R = new THREE.Vector3(0.16, 0.7, 0.02);
 export const SHOULDER_L = new THREE.Vector3(-0.16, 0.7, 0.0);
 const HAND_R = new THREE.Vector3(SX, BOTTLE_Y - 0.12, SZ); // 오른손 = 응원봉 손잡이를 쥔 자리
@@ -84,12 +85,17 @@ export function avatarParts() {
   ]);
   const glass = bottleGeometry(); // 투명한 병(따로 반투명 재질)
   const core = new THREE.SphereGeometry(0.05, 12, 10).scale(1, 1.15, 1).translate(LANTERN.x, LANTERN.y, LANTERN.z);
-  // 앉았을 때만 보이는 다리(앞으로 쭉 뻗음, 몸 색)
-  const legs = merge([
-    limb(new THREE.Vector3(-0.09, 0.13, 0.03), new THREE.Vector3(-0.1, 0.07, 0.36), 0.066),
-    limb(new THREE.Vector3(0.09, 0.13, 0.03), new THREE.Vector3(0.1, 0.07, 0.36), 0.066),
-  ]);
-  return { body, head, armL, armR, handL, handR, frame, glass, core, legs };
+  // 앉은 몸: 몸통이 짧아지고(엉덩이 = 앉는 면), 다리가 접힘
+  const sitBody = new THREE.CapsuleGeometry(0.2, 0.12, 3, 10).translate(0, 0.26, 0);
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  // 의자: 허벅지는 의자 위로 앞으로, 종아리는 의자 앞으로 내려옴(발이 바닥 쪽)
+  const legsBench = merge([-1, 1].flatMap((k) => [
+    limb(V(0.09 * k, 0.09, 0.04), V(0.1 * k, 0.08, 0.36), 0.066),
+    limb(V(0.1 * k, 0.08, 0.37), V(0.1 * k, -0.19, 0.42), 0.058),
+  ]));
+  // 방석 · 바닥: 다리를 앞으로 펴고 앉음
+  const legsFloor = merge([-1, 1].map((k) => limb(V(0.09 * k, 0.08, 0.04), V(0.11 * k, 0.04, 0.42), 0.066)));
+  return { body, head, armL, armR, handL, handR, frame, glass, core, sitBody, legsBench, legsFloor };
 }
 
 // 투명한 병 재질(사람마다 같은 것) — 속 빛이 비쳐 밝은 유리로 보이게
@@ -158,10 +164,14 @@ export function createAvatar(col = 0) {
   const bodyMat = new THREE.MeshLambertMaterial({ color: COLORS[col % COLORS.length] });
   const skin = new THREE.MeshLambertMaterial({ color: '#f7ece0' });
   const inner = new THREE.Group(); // 흔들리는 부분
-  inner.add(new THREE.Mesh(p.body, bodyMat), new THREE.Mesh(p.head, skin));
-  const legs = new THREE.Mesh(p.legs, bodyMat);
-  legs.visible = false;
-  inner.add(legs);
+  const body = new THREE.Mesh(p.body, bodyMat);
+  const sitBody = new THREE.Mesh(p.sitBody, bodyMat);
+  const head = new THREE.Mesh(p.head, skin);
+  const legsBench = new THREE.Mesh(p.legsBench, bodyMat);
+  const legsFloor = new THREE.Mesh(p.legsFloor, bodyMat);
+  sitBody.visible = legsBench.visible = legsFloor.visible = false;
+  inner.add(body, sitBody, head, legsBench, legsFloor);
+  let drop = 0; // 앉으면 SIT_DROP
   // 팔: 어깨를 축으로 돌도록, 모양을 어깨 기준으로 옮겨 둠
   const armGroup = (shoulder, arm, hand) => {
     const a = new THREE.Group();
@@ -191,14 +201,23 @@ export function createAvatar(col = 0) {
     armPose(pose, k, t, phase, walking);
     armL.quaternion.copy(pose.qL);
     armR.quaternion.copy(pose.qR);
-    stick.position.copy(pose.stick);
+    armL.position.set(SHOULDER_L.x, SHOULDER_L.y - drop, SHOULDER_L.z);
+    armR.position.set(SHOULDER_R.x, SHOULDER_R.y - drop, SHOULDER_R.z);
+    stick.position.set(pose.stick.x, pose.stick.y - drop, pose.stick.z);
   };
   g.userData.hands = () => ({ gap: pose.handL.distanceTo(pose.handR), leftY: pose.handL.y, bodyY: inner.position.y });
   g.userData.stick = stick; // 응원봉 빛 자리 계산용
-  g.userData.setSitting = (v) => {
-    legs.visible = !!v;
+  // 앉기: kind 'bench' 면 종아리가 내려오고, 방석 · 바닥이면 다리를 앞으로 폄
+  g.userData.setSitting = (v, kind) => {
+    drop = v ? SIT_DROP : 0;
+    body.visible = !v;
+    sitBody.visible = !!v;
+    head.position.y = -drop;
+    legsBench.visible = !!v && kind === 'bench';
+    legsFloor.visible = !!v && kind !== 'bench';
   };
-  g.userData.legsShown = () => legs.visible;
+  g.userData.legsShown = () => legsBench.visible || legsFloor.visible;
+  g.userData.headLocalY = () => 0.98 - drop;
   g.userData.setColor = (c) => bodyMat.color.set(COLORS[c % COLORS.length]);
   return g;
 }

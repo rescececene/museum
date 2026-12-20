@@ -49,8 +49,7 @@ async function labelAtlas(cells) {
   const ch = 256;
   const cols = 4;
   const rows = Math.ceil(cells.length / cols);
-  let H = 256;
-  while (H < rows * ch) H *= 2;
+  const H = Math.max(ch, rows * ch); // WebGL2 라 2의 거듭제곱이 아니어도 됨 — 휴대폰 메모리 아끼기
   const c = document.createElement('canvas');
   c.width = cols * cw;
   c.height = H;
@@ -245,7 +244,7 @@ function wrapLines(g, text, maxW) {
   if (line) out.push(line);
   return out;
 }
-function boardCanvas(ref, wM, hM, drawMap) {
+function boardCanvas(ref, wM, hM, drawMap, img = null, credit = '') {
   const W = 1024;
   const H = Math.round((W * hM) / wM);
   const c = document.createElement('canvas');
@@ -257,13 +256,32 @@ function boardCanvas(ref, wM, hM, drawMap) {
   g.fillStyle = look.bg;
   g.fillRect(0, 0, W, H);
   const pad = Math.round(W * 0.06);
-  g.fillStyle = look.bar;
-  g.fillRect(pad, pad * 0.8, 80, 5);
   g.textAlign = 'left';
   g.textBaseline = 'alphabetic';
+  let top = pad * 0.8;
+  if (img) {
+    // 위쪽 절반에 그림(자르지 않고 맞춤) + 오른쪽 아래 출처
+    const bw = W - pad * 2;
+    const bh = H * 0.5;
+    const k = Math.min(bw / img.naturalWidth, bh / img.naturalHeight);
+    const iw = img.naturalWidth * k;
+    const ih = img.naturalHeight * k;
+    g.drawImage(img, pad + (bw - iw) / 2, pad * 0.6, iw, ih);
+    if (credit) {
+      g.font = '500 28px "Walk Sans", sans-serif';
+      g.fillStyle = look.sub;
+      g.textAlign = 'right';
+      g.fillText(credit, pad + (bw + iw) / 2, pad * 0.6 + ih + 36);
+      g.textAlign = 'left';
+    }
+    top = pad * 0.6 + ih + 50;
+  } else {
+    g.fillStyle = look.bar;
+    g.fillRect(pad, top, 80, 5);
+  }
   const small = wM < 2;
-  const tSize = fitFont(g, bt.title, 700, small ? 92 : ref.id === 'title' ? 120 : 78, '"Gowun Batang", serif', W - pad * 2, 30);
-  let y = pad * 0.8 + 30 + tSize;
+  const tSize = fitFont(g, bt.title, 700, small ? (img ? 72 : 92) : ref.id === 'title' ? 120 : 78, '"Gowun Batang", serif', W - pad * 2, 30);
+  let y = top + 30 + tSize;
   g.fillStyle = look.ink;
   g.fillText(bt.title, pad, y);
   if (bt.sub) {
@@ -567,7 +585,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   for (const s of S) {
     if (s.kind === 'scene' || s.kind === 'trophy') {
       const e = eraById.get(s.ref.era);
-      addCell(s, { top: `${dateOf(s.ref.day)} · ${s.ref.day.toLocaleString('ko-KR')}일째`, title: s.ref.title, line: posters[s.ref.yt] ? '' : s.ref.line, dark: s.room === 'awards' || s.room === 'hall' || s.kind === 'trophy', era: e });
+      const line = s.room === 'hall' && !posters[s.ref.yt] ? s.ref.line : ''; // 역사관 · 트로피는 날짜 · 제목만(설명은 카드)
+      addCell(s, { top: `${dateOf(s.ref.day)} · ${s.ref.day.toLocaleString('ko-KR')}일째`, title: s.ref.title, line, dark: s.room === 'awards' || s.room === 'hall' || s.kind === 'trophy', era: e });
     } else if (s.kind === 'bottle') {
       addCell(s, { top: s.ref.album, title: s.ref.scent || s.ref.album, dark: true });
     }
@@ -610,6 +629,15 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       if (poster) {
         borders.push(placeAt(paint(new THREE.BoxGeometry(1.86, 1.1 + STRIP, 0.05), '#6b5034'), s, 1.95, 0.02));
         texJobs.push({ s, src: poster, w: 1.7, h: 0.956, y: 1.95, credit: '공식 뮤직비디오 화면' });
+        labelQuad(s, 1.0, 0.5, 1.05, 0.04, s);
+      } else if (s.pic) {
+        // 그날 사진(갤 사진 · 같은 날 안원잘부 영상 화면) + 아래 날짜 · 제목 명패
+        const ar = s.pic.w && s.pic.h ? s.pic.w / s.pic.h : 1.5;
+        const w = ar >= 1 ? Math.min(1.7, 1.3 * ar) : 1.3 * ar;
+        const h = w / ar;
+        const y = Math.max(1.95, 1.35 + (h + STRIP + 0.14) / 2);
+        borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.16, h + STRIP + 0.14, 0.05), '#6b5034'), s, y, 0.02));
+        texJobs.push({ s, src: s.pic.src, w, h, y, credit: s.pic.credit });
         labelQuad(s, 1.0, 0.5, 1.05, 0.04, s);
       } else {
         borders.push(placeAt(paint(new THREE.BoxGeometry(1.42, 0.78, 0.05), '#6b5034'), s, 1.7, 0.02));
@@ -718,13 +746,20 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     g.textBaseline = 'top';
     g.fillText('지금 계신 곳', X((L.x0 + L.x1) / 2), Z(L.z1) + 8);
   };
+  const boardPics = [];
   for (const s of boardJobs) {
     const w = s.w || 3.4;
     const h = s.h || 2.2;
-    const y = s.id.startsWith('fact') ? 1.85 : 2.45;
+    const y = s.id.startsWith('fact') ? 1.85 + (h - 1.2) / 2 : 2.45;
     borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), s.room === 'aw' ? '#2b2b33' : '#6b5034'), s, y, 0.02));
-    const tex = boardCanvas(s.ref || { id: s.id }, w, h, s.id === 'map' ? drawMap : null);
-    scene.add(new THREE.Mesh(placeAt(new THREE.PlaneGeometry(w, h), s, y, 0.06), new THREE.MeshBasicMaterial({ map: tex })));
+    const show = (tex) => scene.add(new THREE.Mesh(placeAt(new THREE.PlaneGeometry(w, h), s, y, 0.06), new THREE.MeshBasicMaterial({ map: tex })));
+    if (s.pic) {
+      const src = s.pic.src || posters[s.pic.yt];
+      boardPics.push((async () => {
+        const im = src ? await loadImage(src) : null;
+        show(boardCanvas(s.ref, w, h, null, im, im ? s.pic.credit : ''));
+      })());
+    } else show(boardCanvas(s.ref || { id: s.id }, w, h, s.id === 'map' ? drawMap : null));
   }
   // 문 간판: 통로에 매달린 판(앞뒤 두 장) — 그쪽에서 보면 건너편 관 이름
   if (signJobs.length) {
@@ -831,6 +866,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     }
   });
   Promise.all([
+    ...boardPics,
     ...atlasJobs,
     ...texJobs.map(async (j) => {
       if (j.screen) {
@@ -917,8 +953,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
 
   function setPlayer(st, dt) {
     if (st.moving) stepPhase += dt * 8;
-    me.position.set(st.x, st.sitting ? (st.seatY || 0) - 0.02 : 0, st.z); // 의자 · 방석 위에 올라앉음
-    me.userData.setSitting(st.sitting);
+    me.position.set(st.x, st.sitting ? st.seatY || 0 : 0, st.z); // 엉덩이 = 앉는 면(윗몸은 내려오고 다리는 접힘)
+    me.userData.setSitting(st.sitting, st.seatKind);
     me.rotation.y = st.a;
     me.userData.step(stepPhase, st.moving);
     if (st.emote != null) {
@@ -1047,6 +1083,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     emoting: () => (emoteK === 0 || emoteK === 2) && emoteT < 1.2,
     hands: () => me.userData.hands(),
     meY: () => me.position.y,
+    headY: () => me.position.y + me.userData.headLocalY(),
     legs: () => me.userData.legsShown(),
   };
 }

@@ -29,7 +29,7 @@ export const DOORS = [
 export const SPAWN = { x: 0, z: 21.2, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄 — 뒤에 카메라 자리가 남게
 export const HALL = { x: 0, z: 0, r: 10 };
 export const CEIL = 5;
-export const SEAT_TOP = { bench: 0.32, cushion: 0.12 }; // 앉는 면 높이(m) — 사람 크기에 맞춘 낮은 의자
+export const SEAT_TOP = { bench: 0.26, cushion: 0.12 }; // 앉는 면 높이(m) — 사람 크기에 맞춘 낮은 의자
 export const DOME = 9;
 export const DOOR_H = 3.3;
 
@@ -243,8 +243,17 @@ export function slots(content, photos = [], extra = {}) {
   }
 
   // ── 역사관: 데뷔부터 999일까지 큰 날을 벽을 따라 날짜 순서로(들어가서 한 바퀴 돌아 나옴) ──
+  // 그날 그림: 날짜가 같은 갤 사진 → 같은 날 올라온 안원잘부 영상 화면(뮤비가 있는 날은 museum 이 뮤비 화면을 먼저 씀)
+  const vids = (aw && aw.videos) || [];
+  const datePic = (date) => {
+    const p = photos.find((q) => q.room === 'photo' && q.caption && q.caption.endsWith(date));
+    if (p) return { src: p.src, w: p.w, h: p.h, credit: p.credit };
+    const v = vids.find((x) => x.date === date);
+    if (v) return { src: v.thumb, w: v.w, h: v.h, credit: '안원잘부 영상 화면' };
+    return null;
+  };
   const hist = scenes.filter((s) => s.day !== 1000).sort((p, q) => p.day - q.day);
-  wallSpots('history', hist.length).forEach((p, i) => add({ kind: 'scene', room: 'history', ...p, ref: hist[i] }));
+  wallSpots('history', hist.length).forEach((p, i) => add({ kind: 'scene', room: 'history', ...p, ref: hist[i], pic: datePic(hist[i].date) }));
 
   // ── 음반관: 앨범마다 칸 하나(벽에 표지 + 위에 앨범 이름 · 향, 앞에 향수병) — 서 2 · 북 4 · 동 2, 뮤비 화면은 남쪽 벽 ──
   const A = room('album');
@@ -307,8 +316,21 @@ export function slots(content, photos = [], extra = {}) {
     const spots = [];
     for (let z = 13.1; z <= 16.6; z += 1.75) spots.push(z);
     for (let z = 22.4; z <= 27.0; z += 1.75) spots.push(z);
+    // 사실 판 그림: 거제 야호 → 거제 영상 화면, LOVE ATTACK 역주행 → 그 뮤비
+    const factPic = (f) => {
+      if (/거제/.test(f.title)) {
+        const v = vids.find((x) => /거제/.test(x.title));
+        if (v) return { src: v.thumb, w: v.w, h: v.h, credit: '안원잘부 영상 화면' };
+      }
+      if (/LOVE ATTACK/.test(f.title)) {
+        const sc = scenes.find((x) => x.title === 'LOVE ATTACK' && x.yt);
+        if (sc) return { yt: sc.yt, credit: '공식 뮤직비디오 화면' };
+      }
+      return null;
+    };
     (aw.facts || []).slice(0, spots.length).forEach((f, i) => {
-      add({ kind: 'board', id: `fact${i}`, room: 'aw', wall: true, w: 1.5, h: 1.2, ...onWall('aw', 'W', spots[i]), ref: { id: `fact${i}`, fact: f } });
+      const pic = factPic(f);
+      add({ kind: 'board', id: `fact${i}`, room: 'aw', wall: true, w: 1.5, h: pic ? 1.6 : 1.2, ...onWall('aw', 'W', spots[i]), ref: { id: `fact${i}`, fact: f }, pic });
     });
   }
   add({ kind: 'bench', room: 'aw', x: 19, z: 17, a: Math.PI, r: 0.7 });

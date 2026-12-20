@@ -37,16 +37,16 @@ const museum = await createMuseum({ canvas, content: C, photos: PH.PHOTOS, poste
 // 사진관 사진(벽에 건 순서) — 카드에서 넘겨 보기
 const gallery = museum.slots.filter((s) => s.kind === 'photo' && s.room === 'photo').map((s) => s.ref);
 let galleryAt = -1;
-// 그 자리 의자 · 방석 윗면(0.7m 안에 없으면 바닥)
+// 그 자리 의자 · 방석(0.7m 안에 없으면 바닥): { top, kind }
 const seatTopAt = (x, z) => {
-  let best = 0;
+  let best = { top: 0, kind: 'floor' };
   let bd = 0.7;
   for (const s of museum.slots) {
     if (s.kind !== 'bench' && s.kind !== 'cushion') continue;
     const d = Math.hypot(s.x - x, s.z - z);
     if (d < bd) {
       bd = d;
-      best = SEAT_TOP[s.kind];
+      best = { top: SEAT_TOP[s.kind], kind: s.kind };
     }
   }
   return best;
@@ -58,7 +58,7 @@ if (DEV && Q.get('mute') === '1') sound.setOn(false); // 시험: 어떤 브라�
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
-const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, moving: false, sitting: false, seatY: 0, emote: null };
+const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, moving: false, sitting: false, seatY: 0, seatKind: 'floor', emote: null };
 let yaw = SPAWN.a;
 let pitch = 0.18;
 let room = 'lobby';
@@ -119,6 +119,7 @@ function emote(k) {
       yaw = best.a;
     }
     me.seatY = best ? SEAT_TOP[best.kind] : 0; // 의자 · 방석 위(없으면 바닥)
+    me.seatKind = best ? best.kind : 'floor';
     me.sitting = true;
     ui.setSitting(true);
     sent.t = 0;
@@ -448,7 +449,7 @@ if (DEV) {
     frames: () => frames,
     emoting: () => museum.emoting(),
     hands: () => museum.hands(),
-    seat: () => ({ y: museum.meY(), top: me.sitting ? me.seatY : 0, legs: museum.legs() }),
+    seat: () => ({ y: museum.meY(), top: me.sitting ? me.seatY : 0, legs: museum.legs(), head: museum.headY(), standHead: 0.98 }),
     turn: (d) => {
       yaw += d; // 미리보기: 카메라만 돌려 앞모습 보기
     },
