@@ -51,6 +51,11 @@ let lastEmote = 0;
 const sent = { x: 0, z: 0, a: 0, v: -1, t: 0 };
 const SPEED = 2.6 * FAST; // m/s
 const r2 = (v) => Math.round(v * 100) / 100;
+const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // 서버는 −π~π 밖을 잘라서 늘 이 안으로
+let startT = 0; // [관람 시작] 시각
+// 서버의 꼭대기 번호 규칙(1일 → N일을 빨리 가기로 걸은 셈)을 박물관에선 '관람한 시간'으로 맞춤:
+// 붙을 때마다 지금까지 관람한 시간만큼 간 날짜로 알림(다시 붙어도 홀에서 바로 번호를 받게)
+const visitDay = () => Math.min(N, 1 + Math.max(0, (performance.now() - startT) / 1000) * 16);
 const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 // ── 서버에 내 자리 알리기: 걷기 시작 · 멈춤 · 걷는 중 1.5초마다(0.3초 안엔 다시 안 보냄) ──
@@ -61,7 +66,7 @@ function sendPos(now) {
   const due = v && now - sent.t > 1500;
   const drift = !v && (Math.hypot(me.x - sent.x, me.z - sent.z) > 0.05 || Math.abs(me.a - sent.a) > 0.25);
   if (!(changed || due || drift) || now - sent.t < 300) return;
-  net.send({ t: 'p', x: r2(me.x), z: r2(me.z), a: r2(me.a), v });
+  net.send({ t: 'p', x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)), v });
   Object.assign(sent, { x: me.x, z: me.z, a: me.a, v, t: now });
 }
 
@@ -200,7 +205,7 @@ const bump = (n) => {
 // ── 서버 ─────────────────────────────────────────────────────
 const tupleInfo = (w) => ({ name: w[1], col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a: w[9] ?? 0, v: 0, s: w[10] ?? 0 });
 function startNet() {
-  net = connect({ url: WS_URL, dev, getState: () => ({ day: 1, w: 0, sp: 4, x: r2(me.x), z: r2(me.z), a: r2(me.a) }) });
+  net = connect({ url: WS_URL, dev, getState: () => ({ day: Math.floor(visitDay() * 100) / 100, w: 1, sp: 16, x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)) }) });
   net.on('init', (m) => {
     walkers.clear();
     for (const w of m.ws || []) if (w[0] !== m.me) walkers.set(w[0], tupleInfo(w));
@@ -208,6 +213,7 @@ function startNet() {
     bump(m.total);
     ui.setTogether(walkers.count() + 1);
     sent.v = -1; // 다시 붙으면 내 자리부터 다시 알림
+    if (me.sitting) net.send({ t: 'e', k: 1 }); // 다시 붙으면 앉음이 풀려 있어 다시 알림
   });
   net.on('j', (m) => {
     walkers.set(m.w[0], tupleInfo(m.w));
@@ -240,6 +246,7 @@ function startNet() {
 }
 
 function begin() {
+  startT = performance.now();
   phase = 'visit';
   ui.hideEntry();
   ui.setSoundIcon(sound.isOn());

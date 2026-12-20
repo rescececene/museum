@@ -92,7 +92,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #entry .btns button { width: min(280px, 100%); }
 
 /* 전망대 */
-#summit .head { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 70px); padding: 0 24px; text-align: center;
+#summit .head { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 108px); padding: 0 24px; text-align: center;
   pointer-events: none; text-shadow: 0 1px 10px rgba(6, 8, 20, 0.7); }
 #summit h2 { margin: 0; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 30px; letter-spacing: -0.5px; }
 #summit .today, #summit .count { margin: 6px 0 0; font-size: 14px; line-height: 1.5; opacity: 0.9; word-break: keep-all; }
