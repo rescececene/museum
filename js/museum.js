@@ -4,6 +4,7 @@ import { rng, paint, merge, dotTexture } from './gfx.js';
 import { createAvatar } from './avatar.js';
 import { ROOMS, DOORS, CEIL, WALL_T, CAM_DIST, slots as planSlots, cameraClamp } from './plan.js';
 import { dateOf } from './days.js';
+import { scentName } from './ui.js';
 
 const col = (h) => new THREE.Color(h);
 export const LOOK_COL = {
@@ -135,15 +136,34 @@ function loadImage(src) {
   });
 }
 
-// 사진 텍스처(긴 변 512 로 줄여 GPU 메모리 아끼기)
-async function photoTexture(src) {
+// 사진 텍스처(긴 변 512 로 줄여 GPU 메모리 아끼기). credit 이 있으면 아래에 흰 띠 + 출처 줄(띠 높이 = 사진 폭의 stripK)
+export const STRIP = 0.12; // 출처 띠 높이(m)
+async function photoTexture(src, credit = '', stripK = 0) {
   const im = await loadImage(src);
   if (!im) return null;
   const s = Math.min(1, 512 / Math.max(im.naturalWidth, im.naturalHeight));
+  const W = Math.max(1, Math.round(im.naturalWidth * s));
+  const H = Math.max(1, Math.round(im.naturalHeight * s));
+  const SH = credit ? Math.max(18, Math.round(W * stripK)) : 0;
   const c = document.createElement('canvas');
-  c.width = Math.max(1, Math.round(im.naturalWidth * s));
-  c.height = Math.max(1, Math.round(im.naturalHeight * s));
-  c.getContext('2d').drawImage(im, 0, 0, c.width, c.height);
+  c.width = W;
+  c.height = H + SH;
+  const g = c.getContext('2d');
+  g.drawImage(im, 0, 0, W, H);
+  if (SH) {
+    g.fillStyle = '#f4f0e7';
+    g.fillRect(0, H, W, SH);
+    let size = Math.round(SH * 0.52);
+    g.font = `500 ${size}px "Walk Sans", sans-serif`;
+    while (g.measureText(credit).width > W - 16 && size > 9) {
+      size -= 1;
+      g.font = `500 ${size}px "Walk Sans", sans-serif`;
+    }
+    g.fillStyle = '#5a4e3c';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(credit, W / 2, H + SH / 2 + 1);
+  }
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return { tex: t, w: im.naturalWidth, h: im.naturalHeight };
@@ -425,8 +445,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
         continue;
       }
       if (poster) {
-        borders.push(placeAt(paint(new THREE.BoxGeometry(1.86, 1.1, 0.05), '#6b5034'), s, 1.95, 0.02));
-        texJobs.push({ s, src: poster, w: 1.7, h: 0.956, y: 1.95 });
+        borders.push(placeAt(paint(new THREE.BoxGeometry(1.86, 1.1 + STRIP, 0.05), '#6b5034'), s, 1.95, 0.02));
+        texJobs.push({ s, src: poster, w: 1.7, h: 0.956, y: 1.95, credit: '공식 뮤직비디오 화면' });
         labelQuad(s, 1.0, 0.5, 1.05, 0.04, s);
       } else {
         borders.push(placeAt(paint(new THREE.BoxGeometry(1.42, 0.78, 0.05), '#6b5034'), s, 1.7, 0.02));
@@ -437,9 +457,10 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       const ar = p.w && p.h ? p.w / p.h : 1.4;
       const h = ar >= 1 ? 1.35 / ar : 1.45;
       const w = ar >= 1 ? 1.35 : 1.45 * ar;
-      const y = Math.max(1.8, 1.2 + (h + 0.12) / 2);
-      borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.05), '#2b2520'), s, y, 0.02));
-      texJobs.push({ s, src: p.src, w, h, y });
+      const sh = p.credit ? STRIP : 0; // 출처 띠(텍스처 쪽과 같은 규칙)
+      const y = Math.max(1.8, 1.2 + (h + sh + 0.12) / 2);
+      borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.12, h + sh + 0.12, 0.05), '#2b2520'), s, y, 0.02));
+      texJobs.push({ s, src: p.src, w, h, y, credit: p.credit || '' });
     } else if (s.kind === 'trophy') {
       pedestals.push(paint(new THREE.BoxGeometry(0.62, 1.0, 0.62).translate(s.x, 0.5, s.z), '#ece7de'));
       const cup = new THREE.LatheGeometry(
@@ -543,7 +564,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
         g.fillText(e.album, cw / 2, y + 140);
         g.font = '500 44px "Walk Sans", sans-serif';
         g.fillStyle = darkWall ? 'rgba(243,231,207,0.75)' : 'rgba(58,47,36,0.7)';
-        g.fillText(e.scent ? `${e.scent} 향` : '', cw / 2, y + 214);
+        g.fillText(scentName(e.scent), cw / 2, y + 214);
       });
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -570,15 +591,21 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     scene.add(new THREE.Mesh(merge(pools), new THREE.MeshBasicMaterial({ vertexColors: true, map: dot, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending })));
   }
   // 사진 · 영상 포스터(각자 텍스처, 늦게 와도 됨)
-  await Promise.all(
+  let photosDone = false;
+  const creditsDrawn = [];
+  Promise.all(
     texJobs.map(async (j) => {
-      const t = await photoTexture(j.src);
+      const sh = j.credit ? STRIP : 0;
+      const t = await photoTexture(j.src, j.credit, sh / j.w);
       if (!t) return;
-      const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(j.w, j.h), j.s, j.y, 0.05), new THREE.MeshBasicMaterial({ map: t.tex }));
+      const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(j.w, j.h + sh), j.s, j.y, 0.05), new THREE.MeshBasicMaterial({ map: t.tex }));
       imgMeshes.push(m);
       scene.add(m);
+      if (j.credit) creditsDrawn.push(j.credit);
     }),
-  );
+  ).then(() => {
+    photosDone = true;
+  });
 
   // 방마다 떠다니는 점(꽃잎 · 방울 · 연기 · 반딧불)
   const driftMats = [];
@@ -646,7 +673,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     me.position.set(st.x, st.sitting ? -0.32 : 0, st.z);
     me.rotation.y = st.a;
     me.userData.step(stepPhase, st.moving);
-    if (st.emote != null && st.emote !== emoteK) {
+    if (st.emote != null) {
       emoteK = st.emote;
       emoteT = 0;
     }
@@ -769,5 +796,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     lanternPos: () => lanternPos.clone(),
     myColor: (c) => me.userData.setColor(c),
     onContextRestored: (cb) => restoredCbs.push(cb),
+    photosReady: () => photosDone,
+    credits: () => creditsDrawn.slice(),
+    emoting: () => (emoteK === 0 || emoteK === 2) && emoteT < 1.2,
   };
 }

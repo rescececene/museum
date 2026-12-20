@@ -1,7 +1,12 @@
 // 같은 방에 있는 다른 관람객 — 받은 자리로 부드럽게 따라가고, 앉기 · 인사 · 박수를 보여 줌. 가까운 6명만 이름표.
+// 걷는 사람은 다음 신호(1.5초마다)가 올 때까지 바라보는 쪽으로 계속 걷는 것으로 어림(벽 · 전시물은 피해서)
 import * as THREE from 'three';
 import { avatarParts, COLORS, LANTERN } from './avatar.js';
 import { dotTexture } from './gfx.js';
+import { move } from './plan.js';
+
+const SPEED = 2.6; // m/s — main.js 의 걷는 빠르기와 같게
+const AHEAD = 1.7; // 마지막 신호 뒤로 이만큼(초)만 앞질러 그림
 
 const CAP = 64;
 const EMOTE_WORD = { 0: '인사', 2: '박수' };
@@ -36,7 +41,7 @@ export function createWalkers(scene, labelsEl) {
     tags.push(el);
   }
 
-  // wid → {name, col, x, z, a, v, s, cx, cz, ca, ph, ek, et}
+  // wid → {name, col, x, z, a, v, s, px, pz, pt(어림한 자리 · 신호 뒤 지난 초), cx, cz, ca(그리는 자리), ph, ek, et}
   const list = new Map();
   const tmp = new THREE.Object3D();
   const c = new THREE.Color();
@@ -48,17 +53,24 @@ export function createWalkers(scene, labelsEl) {
     clock += dt;
     let i = 0;
     const near = [];
-    const k = 1 - Math.exp(-dt * 4);
+    const k = 1 - Math.exp(-dt * 6);
     for (const [, w] of list) {
       if (i >= CAP) break;
-      const dx = w.x - w.cx;
-      const dz = w.z - w.cz;
+      const ahead = w.v === 1 && !w.s && w.pt < AHEAD;
+      if (ahead) {
+        const q = move({ x: w.px, z: w.pz }, Math.sin(w.a) * SPEED * dt, Math.cos(w.a) * SPEED * dt);
+        w.px = q.x;
+        w.pz = q.z;
+        w.pt += dt;
+      }
+      const dx = w.px - w.cx;
+      const dz = w.pz - w.cz;
       const gap = Math.hypot(dx, dz);
       w.cx += dx * k;
       w.cz += dz * k;
       const da = Math.atan2(Math.sin(w.a - w.ca), Math.cos(w.a - w.ca));
       w.ca += da * k;
-      const moving = gap > 0.06 || w.v === 1;
+      const moving = gap > 0.06 || ahead;
       if (moving && !w.s) w.ph += dt * 8;
       let y = w.s ? -0.32 : moving ? 0.045 * Math.abs(Math.sin(w.ph)) : 0;
       let rz = moving && !w.s ? 0.05 * Math.sin(w.ph) : 0;
@@ -122,6 +134,12 @@ export function createWalkers(scene, labelsEl) {
         w.cx = w.x;
         w.cz = w.z;
         w.ca = w.a;
+      }
+      if ('x' in info) {
+        // 받은 자리에서 다시 어림
+        w.px = w.x;
+        w.pz = w.z;
+        w.pt = 0;
       }
       list.set(wid, w);
     },

@@ -171,6 +171,7 @@ function cardBase({ scent, when, title, line }) {
   $('#vidBtn').hidden = true;
   $('#card').hidden = false;
   $('#near').hidden = true;
+  document.body.classList.add('cardopen');
 }
 
 export function showCard({ scene, era, day }) {
@@ -202,6 +203,7 @@ export function showBottle(era, titles) {
 export function hideCard() {
   $('#card').hidden = true;
   $('#card h2').hidden = false;
+  document.body.classList.remove('cardopen');
 }
 
 export function videoBox() {
@@ -236,12 +238,36 @@ export function setHallCount(total) {
   } else el.hidden = true;
 }
 
+// 향 이름 + '향'(이미 '향'으로 끝나면 그대로 — '비누향 향' 막기)
+export const scentName = (s) => (!s ? '' : /향$/.test(s) ? s : `${s} 향`);
+
 // 서버가 번호를 못 준 까닭(why) → 사람이 읽는 말
 export function noText(why) {
   if (why === 'limit') return '오늘은 이 와이파이에서 번호를 더 받을 수 없어요. 휴대폰 데이터로 다시 눌러 주세요.';
   if (why === 'nostart') return '로비에서부터 관람하면 불빛을 켤 수 있어요.';
   if (why === 'fast') return '전시를 조금 더 둘러본 뒤 눌러 주세요.';
   return '지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.';
+}
+
+// 불빛 준비 중(첫 연결 뒤 1분쯤): 버튼을 잠그고 차오르는 띠 + '둘러보세요'. frac 이 null 이면 다 참
+let lightWaiting = false;
+export function lightWait(frac) {
+  const b = $('#lightBtn');
+  if (frac == null) {
+    if (!lightWaiting) return;
+    lightWaiting = false;
+    b.disabled = false;
+    b.classList.remove('wait');
+    summitMsg('');
+    return;
+  }
+  if (!lightWaiting) {
+    lightWaiting = true;
+    b.disabled = true;
+    b.classList.add('wait');
+    summitMsg('천천히 둘러보세요. 곧 불빛을 켤 수 있어요.');
+  }
+  b.style.setProperty('--fill', `${Math.round(frac * 100)}%`);
 }
 
 export function lightLock(v) {

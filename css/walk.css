@@ -105,6 +105,9 @@ body.inhall #near { bottom: calc(env(safe-area-inset-bottom) + 310px); }
 #summit .msg { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: #ffd9b0; word-break: keep-all; }
 #summit .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
 #summit .btns button { padding: 0 16px; }
+#lightBtn.wait, #lightBtn.wait:disabled { opacity: 1; color: #1b2238;
+  background: linear-gradient(90deg, #f4e8d2 var(--fill, 0%), rgba(244, 232, 210, 0.42) var(--fill, 0%)); }
+body.cardopen #summit .foot { visibility: hidden; }
 #summit .next { margin: 14px 0 0; font-size: 13px; opacity: 0.72; }
 
 /* 그림 창 */

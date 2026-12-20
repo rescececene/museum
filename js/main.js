@@ -47,15 +47,19 @@ let myN = Number(localStorage.getItem('walk.n')) || 0;
 let nearSlot = null;
 let cardSlot = null;
 let topWait = null;
-let lastEmote = 0;
+let lastEmote = -Infinity; // 0 이면 페이지를 연 지 0.8초 안의 첫 행동이 무시됨
 const sent = { x: 0, z: 0, a: 0, v: -1, t: 0 };
 const SPEED = 2.6 * FAST; // m/s
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // 서버는 −π~π 밖을 잘라서 늘 이 안으로
-let startT = 0; // [관람 시작] 시각
+let firstInitAt = 0; // 이 창이 처음 init 을 받은 때 = 서버가 '로비에서 시작'을 적은 때
+let lit = false; // 이번 관람에서 불빛을 켰나
 // 서버의 꼭대기 번호 규칙(1일 → N일을 빨리 가기로 걸은 셈)을 박물관에선 '관람한 시간'으로 맞춤:
-// 붙을 때마다 지금까지 관람한 시간만큼 간 날짜로 알림(다시 붙어도 홀에서 바로 번호를 받게)
-const visitDay = () => Math.min(N, 1 + Math.max(0, (performance.now() - startT) / 1000) * 16);
+// 첫 연결이 될 때까진 늘 1일(늦게 붙어도 시작이 적히게), 그 뒤 다시 붙을 땐 첫 연결부터 지난 시간 × 24일
+// (24 = 서버가 허락하는 가장 빠른 걸음 16 × 1.5 — 다시 붙자마자 눌러도 번호를 받게)
+const visitDay = () => (firstInitAt ? Math.min(N, 1 + ((performance.now() - firstInitAt) / 1000) * 24) : 1);
+// 불빛은 서버 규칙상 첫 연결 뒤 (N − 1) / 16 × 0.9 초(1000일엔 56초)부터 — 그 전엔 버튼을 잠그고 '둘러보세요'
+const LIGHT_WAIT = DEV && Q.has('lightwait') ? Number(Q.get('lightwait')) : ((N - 1) / 16) * 1000 * 0.9 + 1500;
 const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
 
 // ── 서버에 내 자리 알리기: 걷기 시작 · 멈춤 · 걷는 중 1.5초마다(0.3초 안엔 다시 안 보냄) ──
@@ -106,11 +110,18 @@ function emote(k) {
   if (net) net.send({ t: 'e', k });
 }
 
+let standTimer = null;
 function standUp() {
   if (!me.sitting) return;
   me.sitting = false;
   ui.setSitting(false);
-  if (net) net.send({ t: 'e', k: 3 });
+  // 서버는 행동을 0.8초에 하나만 받음 → 앉자마자 걸으면 남은 시간만큼 미뤄서 보냄(버려지지 않게)
+  clearTimeout(standTimer);
+  standTimer = setTimeout(() => {
+    if (me.sitting || !net) return;
+    lastEmote = performance.now();
+    net.send({ t: 'e', k: 3 });
+  }, Math.max(0, lastEmote + 850 - performance.now()));
 }
 
 // ── 액자 · 진열대 보기 ─────────────────────────────────────────
@@ -187,6 +198,7 @@ const tupleInfo = (w) => ({ name: w[1], col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a
 function startNet() {
   net = connect({ url: WS_URL, dev, getState: () => ({ day: Math.floor(visitDay() * 100) / 100, w: 1, sp: 16, x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)) }) });
   net.on('init', (m) => {
+    if (!firstInitAt) firstInitAt = performance.now();
     walkers.clear();
     for (const w of m.ws || []) if (w[0] !== m.me) walkers.set(w[0], tupleInfo(w));
     museum.myColor(m.col);
@@ -203,12 +215,13 @@ function startNet() {
     walkers.remove(m.id);
     ui.setTogether(walkers.count() + 1);
   });
-  net.on('p', (m) => walkers.set(m.id, { x: m.x, z: m.z, a: m.a, v: m.v }));
+  net.on('p', (m) => walkers.set(m.id, m.v ? { x: m.x, z: m.z, a: m.a, v: 1, s: 0 } : { x: m.x, z: m.z, a: m.a, v: 0 }));
   net.on('e', (m) => walkers.emote(m.id, m.k));
   net.on('top', (m) => bump(m.n));
   net.on('cnt', (m) => bump(m.total));
   net.on('you', (m) => {
     clearTimeout(topWait);
+    lit = true;
     myN = m.n;
     localStorage.setItem('walk.n', String(m.n));
     ui.summitResult(m.n, !!m.again);
@@ -226,12 +239,13 @@ function startNet() {
 }
 
 function begin() {
-  startT = performance.now();
   phase = 'visit';
   ui.hideEntry();
   ui.setSoundIcon(sound.isOn());
   sound.enable();
-  startNet();
+  const netDelay = DEV ? Number(Q.get('netdelay')) || 0 : 0; // 시험: 느린 첫 연결
+  if (netDelay) setTimeout(startNet, netDelay);
+  else startNet();
   ui.hint(isMobile ? '왼쪽 아래를 끌어서 걸어요 · 화면을 끌면 둘러봐요' : 'WASD 로 걷고, 화면을 끌어 둘러봐요');
   if (myN) museum.setMine(myN);
 }
@@ -300,12 +314,10 @@ let last = performance.now();
 let frozen = false;
 let lastLook = '';
 function loop(now) {
+  requestAnimationFrame(loop); // 먼저 예약 — 이 아래에서 오류가 나도 화면이 멈추지 않게
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (frozen) {
-    requestAnimationFrame(loop);
-    return;
-  }
+  if (frozen) return;
   if (phase === 'visit') {
     const inp = controls.read();
     const look = controls.look();
@@ -333,9 +345,11 @@ function loop(now) {
     if (s !== nearSlot) {
       nearSlot = s;
       ui.nearButton(s && !cardSlot ? nearLabel(s) : null);
-    } else if (!s && cardSlot) {
-      // 카드를 연 채 멀어지면 닫음
-      if (Math.hypot(me.x - cardSlot.x, me.z - cardSlot.z) > 4) closeCard();
+    }
+    if (cardSlot) {
+      // 카드를 연 채 멀어지거나, 다른 액자 앞에 서면 닫음(그 액자 보기 버튼이 뜨게)
+      const d = Math.hypot(me.x - cardSlot.x, me.z - cardSlot.z);
+      if (d > 4 || (nearSlot && nearSlot !== cardSlot && d > 2.6)) closeCard();
     }
     if (cardSlot && nearSlot && !document.getElementById('near').hidden) ui.nearButton(null);
     if (!cardSlot && nearSlot && document.getElementById('near').hidden) ui.nearButton(nearLabel(nearSlot));
@@ -345,11 +359,15 @@ function loop(now) {
       room = r;
       ui.hallPanel(room === 'hall', { total, next: C.NEXT });
     }
+    if (room === 'hall' && !lit) {
+      const frac = firstInitAt ? Math.min(1, (now - firstInitAt) / LIGHT_WAIT) : 1;
+      ui.lightWait(frac < 1 ? frac : null);
+    }
   }
   ui.setRoom(room, N);
   museum.setView(yaw, pitch);
   museum.setPlayer({ ...me }, dt);
-  if (me.emote === 0 || me.emote === 2) me.emote = null;
+  me.emote = null;
   walkers.update(museum.camera, dt);
   museum.render(dt);
   const look = ROOM_LOOK[room] || 'forest';
@@ -358,7 +376,6 @@ function loop(now) {
     sound.setScene({ look, night: room === 'hall' || room === '2026' ? 1 : 0.35, walking: me.moving });
   }
   frames++;
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 
@@ -390,5 +407,9 @@ if (DEV) {
     freeze: (v) => {
       frozen = !!v;
     },
+    frames: () => frames,
+    emoting: () => museum.emoting(),
+    credits: () => museum.credits(),
+    photosReady: () => museum.photosReady(),
   };
 }

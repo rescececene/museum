@@ -37,6 +37,9 @@ function insideFloor(x, z, m) {
   return false;
 }
 
+// 바닥(방 · 문 통로) 위인지 — m 만큼 벽에서 떨어져야 함
+export const onFloor = (x, z, m = 0) => insideFloor(x, z, m);
+
 export function walkable(x, z) {
   if (!insideFloor(x, z, BODY)) return false;
   for (const o of OBST) if (Math.hypot(x - o.x, z - o.z) < o.r + BODY) return false;
@@ -49,11 +52,25 @@ export function roomAt(x, z) {
   return null;
 }
 
+// p 에서 (x, z)로 한 걸음 갈 수 있나: 바닥 안 + 전시물 · 의자에 안 들어감.
+// 이미 원 안(앉았던 자리)이면 바깥쪽으로 멀어지는 걸음은 됨 — 앉았다 일어나 갇히지 않게
+function canStep(p, x, z) {
+  if (!insideFloor(x, z, BODY)) return false;
+  for (const o of OBST) {
+    const nd = Math.hypot(x - o.x, z - o.z);
+    if (nd >= o.r + BODY) continue;
+    const od = Math.hypot(p.x - o.x, p.z - o.z);
+    if (od < o.r + BODY && nd > od) continue;
+    return false;
+  }
+  return true;
+}
+
 // 한 번 움직임: 막히면 x 만 · z 만 따로 해 봐서 벽을 따라 미끄러짐
 export function move(p, dx, dz) {
-  if (walkable(p.x + dx, p.z + dz)) return { x: p.x + dx, z: p.z + dz };
-  if (dx && walkable(p.x + dx, p.z)) return { x: p.x + dx, z: p.z };
-  if (dz && walkable(p.x, p.z + dz)) return { x: p.x, z: p.z + dz };
+  if (canStep(p, p.x + dx, p.z + dz)) return { x: p.x + dx, z: p.z + dz };
+  if (dx && canStep(p, p.x + dx, p.z)) return { x: p.x + dx, z: p.z };
+  if (dz && canStep(p, p.x, p.z + dz)) return { x: p.x, z: p.z + dz };
   return { x: p.x, z: p.z };
 }
 
@@ -68,17 +85,28 @@ export function cameraClamp(target, cam) {
   return out;
 }
 function clampXZ(target, cam) {
-  if (insideFloor(cam.x, cam.z, CAM)) return { x: cam.x, y: cam.y, z: cam.z };
+  const at = (t) => ({ x: target.x + (cam.x - target.x) * t, y: target.y + (cam.y - target.y) * t, z: target.z + (cam.z - target.z) * t });
+  const ok = (t) => {
+    const q = at(t);
+    return insideFloor(q.x, q.z, CAM);
+  };
+  const steps = Math.max(1, Math.ceil(Math.hypot(cam.x - target.x, cam.z - target.z) / 0.1));
   let lo = 0;
-  let hi = 1;
-  for (let i = 0; i < 18; i++) {
-    const t = (lo + hi) / 2;
-    const x = target.x + (cam.x - target.x) * t;
-    const z = target.z + (cam.z - target.z) * t;
-    if (insideFloor(x, z, CAM)) lo = t;
-    else hi = t;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    if (ok(t)) {
+      lo = t;
+      continue;
+    }
+    let hi = t;
+    for (let k = 0; k < 12; k++) {
+      const m = (lo + hi) / 2;
+      if (ok(m)) lo = m;
+      else hi = m;
+    }
+    return at(lo);
   }
-  return { x: target.x + (cam.x - target.x) * lo, y: target.y + (cam.y - target.y) * lo, z: target.z + (cam.z - target.z) * lo };
+  return { x: cam.x, y: cam.y, z: cam.z };
 }
 
 // 방 벽을 문 한쪽에서 시작해 한 바퀴 도는 선(안쪽을 보는 방향 a 포함)
@@ -148,8 +176,8 @@ export function pickNear(list, me) {
   let best = null;
   let bs = 1e9;
   for (const s of list) {
-    const reach = s.room === 'hall' ? 2.4 : REACH[s.kind];
-    if (!reach) continue;
+    const reach = s.kind === 'scene' && s.room === 'hall' ? 2.4 : REACH[s.kind];
+    if (!reach || !s.ref) continue;
     const dx = s.x - me.x;
     const dz = s.z - me.z;
     const d = Math.hypot(dx, dz);
