@@ -41,10 +41,15 @@ export function connect({ url, dev, getState }) {
       }
       if (m && typeof m.t === 'string') emit(m.t, m);
     };
-    sock.onclose = () => {
+    sock.onclose = (e) => {
       if (ws !== sock) return;
       status = 'closed';
       emit('close');
+      // 4001 = 같은 기기 탭이 셋 넘게 열려 서버가 오래된 것을 닫음 → 다시 붙으면 탭끼리 밀어내니 멈춤
+      if (e && e.code === 4001) {
+        stopped = true;
+        return;
+      }
       retry();
     };
     sock.onerror = () => {};
@@ -81,7 +86,14 @@ export function connect({ url, dev, getState }) {
 
   return {
     send(obj) {
-      if (obj.t !== 'm') return rawSend(obj);
+      if (obj.t !== 'm') {
+        // 기다리던 걷기 신호부터 보내야 순서가 맞음(꼭대기 m 다음에 top)
+        if (pendingM) {
+          clearTimeout(mTimer);
+          flushM();
+        }
+        return rawSend(obj);
+      }
       pendingM = obj;
       const wait = 250 - (performance.now() - lastM);
       if (wait <= 0) flushM();
