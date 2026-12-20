@@ -115,8 +115,14 @@ export function setDate(day) {
   $('#date span').textContent = `${fmt(d)}일째`;
 }
 
+// 전망대에선 '1000일 전망대' 제목과 겹쳐서 숨김
+let atSummit = false;
 export function setTogether(n) {
   const el = $('#together');
+  if (atSummit) {
+    el.hidden = true;
+    return;
+  }
   if (n >= 2) {
     el.textContent = `함께 걷는 리마인 ${fmt(n)}명`;
     el.hidden = false;
@@ -164,6 +170,8 @@ export function cardOpen() {
 }
 
 export function showSummit({ N, total, next }) {
+  atSummit = true;
+  $('#together').hidden = true;
   $('#summit').hidden = false;
   showCtrl(false);
   showHint(false);
@@ -187,6 +195,37 @@ export function setSummitCount(total) {
     el.textContent = '산 아래 불빛은 지금까지 여기 오른 리마인이에요';
     el.hidden = false;
   } else el.hidden = true;
+}
+
+// 서버가 번호를 못 준 까닭(why) → 사람이 읽는 말
+export function noText(why) {
+  if (why === 'limit') return '오늘은 이 와이파이에서 번호를 더 받을 수 없어요. 휴대폰 데이터로 다시 눌러 주세요.';
+  if (why === 'nostart') return '입구에서부터 걸어 올라오면 번호를 받을 수 있어요.';
+  if (why === 'fast') return '조금 더 천천히 걸어 올라와 주세요.';
+  return '지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.';
+}
+
+export function lightLock(v) {
+  const b = $('#lightBtn');
+  b.disabled = v;
+  b.setAttribute('aria-busy', v ? 'true' : 'false');
+}
+
+// 장면에서 멈출 때 그 시절 향이 화면 가장자리부터 번졌다가 사라짐
+let washTimer = null;
+export function scentWash(look) {
+  let el = $('#wash');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'wash';
+    document.body.insertBefore(el, document.getElementById('labels'));
+  }
+  el.dataset.look = look || 'forest';
+  el.classList.remove('on');
+  void el.offsetWidth; // 다시 시작
+  el.classList.add('on');
+  clearTimeout(washTimer);
+  washTimer = setTimeout(() => el.classList.remove('on'), 2600);
 }
 
 export function summitMsg(text) {

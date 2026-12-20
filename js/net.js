@@ -1,8 +1,16 @@
-// 서버 연결 — 끊기면 1 · 2 · 4 · 8 · 15초 뒤 다시, 붙을 때마다 내 자리(hi)부터 알림.
+// 서버 연결 — 끊기면 1 · 2 · 4 · 8 · 16 · 32 · 60초(+흔들림) 뒤 다시, 붙을 때마다 내 자리(hi)부터 알림.
+// GIVE_UP 번 이어서 실패하면 화면을 다시 보거나(visibilitychange) 망이 돌아올 때(online)까지 쉼 — 무료 한도 아끼기.
 // 'm'(걷기 시작/멈춤)은 250ms 에 한 번까지만, 마지막 것만 보냄.
+export const GIVE_UP = 6;
+
+// tries 번째 다시 붙기까지 기다릴 ms. rand(0~1)로 흔들어 여럿이 한꺼번에 몰리지 않게.
+export function backoffMs(tries, rand = Math.random()) {
+  const base = Math.min(60000, 1000 * 2 ** Math.max(0, tries));
+  return Math.min(60000, Math.round(base * (1 + 0.5 * rand)));
+}
+
 export function connect({ url, dev, getState }) {
   const handlers = new Map();
-  const backoff = [1, 2, 4, 8, 15];
   let ws = null;
   let status = 'connecting';
   let tries = 0;
@@ -55,12 +63,25 @@ export function connect({ url, dev, getState }) {
     sock.onerror = () => {};
   }
 
+  let resting = false;
   function retry() {
     if (stopped) return;
-    const wait = backoff[Math.min(tries, backoff.length - 1)] * 1000;
+    if (tries >= GIVE_UP) {
+      resting = true; // 화면을 다시 보거나 망이 돌아오면 다시 시도
+      return;
+    }
+    const wait = backoffMs(tries);
     tries++;
     setTimeout(open, wait);
   }
+  const wake = () => {
+    if (!resting || stopped || document.visibilityState === 'hidden') return;
+    resting = false;
+    tries = 0;
+    open();
+  };
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
 
   function rawSend(obj) {
     if (ws && status === 'open') {

@@ -39,6 +39,7 @@ const world = await createWorld({ canvas, trail, eras: C.ERAS, scenes: C.SCENES,
 const walkers = createWalkers(world.scene, trail, document.getElementById('labels'));
 const valley = createValley(world.scene, trail, world.renderer.getPixelRatio());
 const sound = createSound();
+if (DEV && Q.get('mute') === '1') sound.setOn(false); // 시험: 어떤 브라우저든 소리 없이(웹킷은 끄는 옵션이 없음)
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
@@ -107,7 +108,9 @@ function openCard(day) {
   if (!s) return;
   cardDay = day;
   shown.push(s.title);
-  ui.showCard({ scene: s, era: eraAt(day), day });
+  const era = eraAt(day);
+  ui.scentWash(era.look); // 그 시절 향이 화면에 번짐
+  ui.showCard({ scene: s, era, day });
   if (auto) armCardTimer();
 }
 
@@ -149,16 +152,21 @@ function toSummit() {
   }
 }
 
+// 답(you/no)이 오거나 8초가 지날 때까지 버튼을 잠금 — 연타하면 1초 8개 제한에 끊겨 번호 답을 잃음
 function lightUp() {
   ui.summitMsg('');
   if (!net || net.status() !== 'open') {
-    ui.summitMsg('지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.');
+    ui.summitMsg(ui.noText('busy'));
     return;
   }
+  ui.lightLock(true);
   net.send({ t: 'm', day: N, w: 0, sp: nominal() });
   net.send({ t: 'top' });
   clearTimeout(topWait);
-  topWait = setTimeout(() => ui.summitMsg('지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.'), 8000);
+  topWait = setTimeout(() => {
+    ui.lightLock(false);
+    ui.summitMsg(ui.noText('busy'));
+  }, 8000);
 }
 
 async function saveImage(copy = false) {
@@ -222,11 +230,8 @@ function startNet() {
   });
   net.on('no', (m) => {
     clearTimeout(topWait);
-    const say = {
-      fast: '조금 더 천천히 걸어 올라와 주세요.',
-      nostart: '입구에서부터 걸어 올라오면 번호를 받을 수 있어요.',
-    };
-    ui.summitMsg(say[m.why] || '지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.');
+    ui.lightLock(false);
+    ui.summitMsg(ui.noText(m.why));
   });
   net.on('close', () => {
     walkers.clear();
@@ -234,7 +239,9 @@ function startNet() {
   });
 }
 
+let started = false; // [산책 시작]을 누른 뒤(사진 찍기 모드에선 false)
 function begin(fromDay) {
+  started = true;
   entryDay = fromDay;
   me = { day0: fromDay, t0: performance.now(), w: 0, sp: speed() };
   phase = 'walk';
@@ -271,16 +278,21 @@ const release = () => {
 canvas.addEventListener('pointerup', release);
 canvas.addEventListener('pointercancel', release);
 canvas.addEventListener('pointerleave', release);
+// 앱 전환 · 창 바꿈: 멈추고, 카드의 '저절로 계속'도 취소(돌아와서 한 번 눌러야 다시 걸음)
 const pause = () => {
   holding = false;
   segment = false;
+  clearTimeout(cardTimer);
   if (me.w) setWalking(false);
 };
 window.addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') pause();
 });
-window.addEventListener('pagehide', () => localStorage.setItem('walk.last', String(Math.floor(myDay()))));
+// 들어오기 화면에서 나갈 땐 쓰지 않음(쓰면 '이어서 걷기' 기록이 1로 지워짐)
+window.addEventListener('pagehide', () => {
+  if (phase !== 'entry') localStorage.setItem('walk.last', String(Math.floor(myDay())));
+});
 
 document.getElementById('goBtn').addEventListener('click', continueWalk);
 document.getElementById('vidBtn').addEventListener('click', () => {
@@ -385,8 +397,8 @@ function loop(now) {
       ui.mineTag(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight);
     } else ui.mineTag(null);
   } else if (frames % 30 === 0) ui.mineTag(null);
-  // 멈춰 있고 카드도 없으면 '누르고 있으면 걸어요'
-  const wantHint = phase === 'walk' && !me.w && cardDay === null && !auto;
+  // 멈춰 있고 카드도 없으면 '누르고 있으면 걸어요'(저절로 걷기가 켜져 있어도 — 앱 전환 뒤 멈춘 경우)
+  const wantHint = started && phase === 'walk' && !me.w && cardDay === null;
   if (wantHint !== hintShown) {
     hintShown = wantHint;
     ui.showHint(wantHint);
@@ -417,6 +429,7 @@ if (DEV) {
     expectedCards: () => C.SCENES.filter((s) => s.day < N).map((s) => s.title),
     dropNet: () => net && net.drop(),
     setAuto,
+    cardOpen: () => ui.cardOpen(),
     freeze: (v) => {
       frozen = !!v;
     },

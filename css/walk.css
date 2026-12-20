@@ -12,6 +12,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #1b2238; col
 .walker-name { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 500; letter-spacing: -0.2px;
   color: #fff8ee; text-shadow: 0 1px 3px rgba(10, 14, 30, 0.75); white-space: nowrap; will-change: transform; }
 
+/* 향이 번짐: 화면 가장자리에서 안쪽으로 옅게 물듦(시대마다 색) */
+#wash { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.1s ease;
+  --c: 200, 220, 190; background: radial-gradient(ellipse at 50% 55%, rgba(var(--c), 0) 35%, rgba(var(--c), 0.42) 100%); }
+#wash.on { opacity: 1; }
+#wash[data-look='floral'] { --c: 246, 182, 200; }
+#wash[data-look='sea'] { --c: 150, 212, 214; }
+#wash[data-look='bubbles'] { --c: 226, 240, 250; }
+#wash[data-look='rain'] { --c: 176, 214, 182; }
+#wash[data-look='forest'] { --c: 196, 214, 160; }
+#wash[data-look='incense'] { --c: 222, 200, 168; }
+#wash[data-look='night'] { --c: 255, 214, 150; }
+
 #mineTag { position: absolute; left: 0; top: 0; font-size: 12px; font-weight: 700; color: #ffe2b0; white-space: nowrap;
   text-shadow: 0 1px 4px rgba(6, 8, 20, 0.9); will-change: transform; }
 
@@ -23,6 +35,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 .main.dark { background: #1f2a48; color: #f8efdf; }
 .ghost.dark { background: transparent; color: #4a3d2b; border-color: rgba(74, 61, 43, 0.4); }
 .main:active, .ghost:active { transform: translateY(1px); }
+.main:disabled, .ghost:disabled { opacity: 0.55; cursor: default; }
 
 /* 위: 소리 · 날짜 · 함께 걷는 수 */
 #hud { position: fixed; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
