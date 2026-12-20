@@ -11,12 +11,15 @@ const hash = (n) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+const SPREAD = 1.75; // 전망대가 바라보는 쪽 ±100° — 산 뒤쪽은 꼭대기에서 안 보여서 거기엔 두지 않음
+
 export function valleyPos(i, trail) {
-  // 등불 무리: 6개씩 한 무리, 무리 자리는 고르게 퍼지되 무리 안은 제멋대로
+  // 등불 무리: 6개씩 한 무리, 무리 자리는 전망대 앞 반원에 고르게 퍼지되 무리 안은 제멋대로
   const g = Math.floor(i / 6);
-  const a0 = g * 2.399963229728653 + (hash(g * 3 + 1) - 0.5) * 0.25;
-  // 길(반지름 100 안쪽) 바깥부터 차오름 → 전망대에서 데크에 안 가리고 보임
-  const r0 = 104 + 220 * Math.sqrt((g + 0.5) / (CAP / 6)) + hash(g * 3 + 2) * 6;
+  const face = Math.atan2(trail.summit.z, trail.summit.x);
+  const a0 = face + (((g * 0.6180339887) % 1) - 0.5) * 2 * SPREAD + (hash(g * 3 + 1) - 0.5) * 0.06;
+  // 길(반지름 100 안쪽)보다 넉넉히 바깥(140m)부터 차오름 → 전망대에서 데크 바닥에 안 가리고 첫 불빛부터 보임
+  const r0 = 140 + 190 * Math.sqrt((g + 0.5) / (CAP / 6)) + hash(g * 3 + 2) * 6;
   const k = i % 6;
   const ang = hash(i * 7 + 5) * Math.PI * 2;
   const rad = k === 0 ? 0 : 1.2 + hash(i * 7 + 6) * 3.2;
@@ -71,7 +74,7 @@ export function createValley(scene, trail, pr = 1) {
   g.setAttribute('aColor', new THREE.BufferAttribute(colr, 3));
   g.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
   g.setDrawRange(0, 0);
-  const mat = pointsMat(dot, pr, 2.6);
+  const mat = pointsMat(dot, pr, 3.4);
   const pts = new THREE.Points(g, mat);
   pts.frustumCulled = false;
   scene.add(pts);
@@ -89,13 +92,14 @@ export function createValley(scene, trail, pr = 1) {
     scene.add(p);
     return p;
   };
-  const mine = one(3.2);
-  const flyer = one(2.4);
+  const mine = one(8);
+  const flyer = one(4);
 
   let built = 0;
   let total = 0;
   let time = 0;
   let fly = null;
+  let mineN = 0; // 내 불빛 번호(전망대 카메라 · 결과 그림이 그쪽을 봄)
 
   function setTotal(n) {
     total = Math.max(0, n | 0);
@@ -119,6 +123,7 @@ export function createValley(scene, trail, pr = 1) {
 
   function setMine(n) {
     if (!n) return;
+    mineN = n;
     const v = valleyPos(n - 1, trail);
     mine.geometry.getAttribute('position').setXYZ(0, v.x, v.y + 0.2, v.z);
     mine.geometry.getAttribute('position').needsUpdate = true;
@@ -126,6 +131,7 @@ export function createValley(scene, trail, pr = 1) {
   }
 
   function lightMine(n, from) {
+    mineN = n;
     return new Promise((resolve) => {
       const to = valleyPos(n - 1, trail);
       const ctrl = from.clone().lerp(to, 0.35);
@@ -161,5 +167,13 @@ export function createValley(scene, trail, pr = 1) {
     }
   }
 
-  return { setTotal, setMine, lightMine, update, total: () => total };
+  return {
+    setTotal,
+    setMine,
+    lightMine,
+    update,
+    total: () => total,
+    minePos: () => (mineN ? valleyPos(mineN - 1, trail) : null),
+    mineShown: () => mine.visible,
+  };
 }

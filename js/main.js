@@ -143,7 +143,10 @@ function toSummit() {
   holding = false;
   world.setPhase('summit');
   ui.showSummit({ N, total, next: C.NEXT });
-  if (myN) valley.setMine(myN);
+  if (myN) {
+    valley.setMine(myN);
+    world.lookToward(valley.minePos());
+  }
 }
 
 function lightUp() {
@@ -159,7 +162,7 @@ function lightUp() {
 }
 
 async function saveImage(copy = false) {
-  const snap = world.snapshot(1000, 900);
+  const snap = world.snapshot(1000, 900, valley.minePos());
   const blob = await makeShareImage(snap, { n: myN || null, day: N, dateText: dateOf(N) });
   if (copy && window.ClipboardItem) {
     try {
@@ -215,6 +218,7 @@ function startNet() {
     localStorage.setItem('walk.n', String(m.n));
     ui.summitResult(m.n, !!m.again);
     valley.lightMine(m.n, world.lanternPos()).then(() => bump(m.total));
+    world.lookToward(valley.minePos()); // 내 불빛이 떨어지는 쪽으로 돌아섬
   });
   net.on('no', (m) => {
     clearTimeout(topWait);
@@ -355,9 +359,14 @@ let frames = 0;
 let last = performance.now();
 let lastLook = '';
 let hintShown = false;
+let frozen = false; // 시험용: 창 여러 개를 띄울 때 그리기만 멈춤(연결 · 걷기 계산은 그대로)
 function loop(now) {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  if (frozen) {
+    requestAnimationFrame(loop);
+    return;
+  }
   if (phase === 'walk' && me.w) {
     const target = nextStop(me.day0, stops, N);
     if (myDay(now) >= target - 1e-6) arrive(target);
@@ -368,6 +377,14 @@ function loop(now) {
   valley.update(dt, world.night());
   world.render(dt);
   ui.setDate(d);
+  // 전망대: 내 불빛 위에 '내 불빛'
+  if (phase === 'summit' && valley.mineShown()) {
+    const mp = valley.minePos();
+    const v = mp.clone().project(world.camera);
+    if (v.z < 1 && Math.abs(v.x) < 1 && Math.abs(v.y) < 1) {
+      ui.mineTag(((v.x + 1) / 2) * window.innerWidth, ((1 - v.y) / 2) * window.innerHeight);
+    } else ui.mineTag(null);
+  } else if (frames % 30 === 0) ui.mineTag(null);
   // 멈춰 있고 카드도 없으면 '누르고 있으면 걸어요'
   const wantHint = phase === 'walk' && !me.w && cardDay === null && !auto;
   if (wantHint !== hintShown) {
@@ -400,5 +417,8 @@ if (DEV) {
     expectedCards: () => C.SCENES.filter((s) => s.day < N).map((s) => s.title),
     dropNet: () => net && net.drop(),
     setAuto,
+    freeze: (v) => {
+      frozen = !!v;
+    },
   };
 }

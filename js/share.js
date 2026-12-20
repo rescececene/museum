@@ -2,7 +2,7 @@
 export async function makeShareImage(view, { n, day, dateText }) {
   await Promise.all([
     document.fonts.load('700 58px "Gowun Batang"'),
-    document.fonts.load('500 34px "Pretendard"'),
+    document.fonts.load('500 34px "Walk Sans"'),
   ]).catch(() => {});
   const W = 1000;
   const H = 1250;
@@ -30,7 +30,7 @@ export async function makeShareImage(view, { n, day, dateText }) {
   g.font = '700 58px "Gowun Batang", serif';
   g.fillText('1000일 전망대에', 64, TOP + 96);
   g.fillText(n ? `${n.toLocaleString('ko-KR')}번째로 올랐어요` : '올랐어요', 64, TOP + 170);
-  g.font = '500 34px "Pretendard", sans-serif';
+  g.font = '500 34px "Walk Sans", sans-serif';
   g.fillStyle = 'rgba(244,232,210,0.85)';
   g.fillText(`${dateText} · 데뷔 ${day.toLocaleString('ko-KR')}일`, 64, TOP + 236);
   g.fillStyle = 'rgba(244,232,210,0.62)';

@@ -91,11 +91,13 @@ export function entryButtons(list) {
 
 export function entryStats(s) {
   const el = $('#entry .stats');
-  if (!s || !Number.isFinite(s.now) || !Number.isFinite(s.total)) {
+  if (!s || !Number.isFinite(s.total) || s.total <= 0) {
     el.hidden = true;
     return;
   }
-  el.textContent = `지금 ${fmt(s.now)}명이 걷고 있어요 · 지금까지 ${fmt(s.total)}명이 전망대에 올랐어요`;
+  // 걷는 사람이 없을 땐 '지금 0명'을 쓰지 않음
+  const now = Number.isFinite(s.now) && s.now > 0 ? `지금 ${fmt(s.now)}명이 걷고 있어요 · ` : '';
+  el.textContent = `${now}지금까지 ${fmt(s.total)}명이 전망대에 올랐어요`;
   el.hidden = false;
 }
 
@@ -206,6 +208,23 @@ export function summitResult(n, again) {
 
 export function summitPanel(v) {
   $('#summit .foot').hidden = !v;
+}
+
+// 전망대에서 내 불빛 위에 작은 글자(x, y = 화면 좌표, null 이면 숨김)
+export function mineTag(x, y) {
+  let el = $('#mineTag');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'mineTag';
+    el.textContent = '내 불빛';
+    document.getElementById('labels').appendChild(el);
+  }
+  if (x == null) {
+    el.style.display = 'none';
+    return;
+  }
+  el.style.display = 'block';
+  el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -150%)`;
 }
 
 export function showShare(url) {

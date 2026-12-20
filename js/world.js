@@ -696,12 +696,23 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
     camera.position.copy(camPos);
     camera.lookAt(camLook);
   }
-  // 전망대: 난간 앞에 선 나를 어깨 너머로 보며 골짜기를 천천히 둘러봄(넓게 70°)
-  const standAt = new THREE.Vector3(deckC.x + out0.x * 3.7, deckC.y + 0.16, deckC.z + out0.y * 3.7);
+  // 전망대: 데크 가장자리(바라보는 쪽)에 선 나를 어깨 너머로 보며 골짜기를 천천히 둘러봄(넓게 70°).
+  // 불빛을 켜면 내 불빛이 떨어진 쪽으로 데크를 따라 걸어가 돌아섬.
+  const standAt = new THREE.Vector3();
+  const standFor = (a, out) => out.set(deckC.x + Math.cos(a) * 3.7, deckC.y + 0.16, deckC.z + Math.sin(a) * 3.7);
+  let focusA = Math.atan2(out0.y, out0.x); // 둘러보는 가운데 방향
+  let focusTarget = focusA;
+  let turning = false;
+  standFor(focusA, standAt);
   function summitCam(dt) {
     fovTo(70, dt);
     orbit += dt * 0.05;
-    const a = Math.atan2(out0.y, out0.x) + Math.sin(orbit) * 0.75;
+    // 가운데 방향을 천천히 돌려 맞춤(짧은 쪽으로)
+    const diff = Math.atan2(Math.sin(focusTarget - focusA), Math.cos(focusTarget - focusA));
+    focusA += diff * (1 - Math.exp(-dt * 0.8));
+    turning = Math.abs(diff) > 0.03;
+    standFor(focusA, standAt);
+    const a = focusA + Math.sin(orbit) * 0.75;
     const o = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
     const want = new THREE.Vector3(standAt.x - o.x * 2.6, standAt.y + 3.0, standAt.z - o.z * 2.6);
     const look = new THREE.Vector3(standAt.x + o.x * 40, standAt.y + 3.0 - 40 * Math.tan(0.47), standAt.z + o.z * 40);
@@ -722,10 +733,11 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
     walkingNow = walking;
     if (walking) stepPhase += dt * 7.5;
     if (phase === 'summit') {
-      me.position.copy(standAt);
-      me.rotation.y = Math.atan2(out0.x, out0.y);
-      me.userData.step(stepPhase, false);
       summitCam(dt);
+      if (turning) stepPhase += dt * 7.5;
+      me.position.copy(standAt);
+      me.rotation.y = Math.atan2(Math.cos(focusA), Math.sin(focusA));
+      me.userData.step(stepPhase, turning);
     } else {
       const p = trail.pointAt(day);
       const dir = trail.dirAt(day);
@@ -773,13 +785,27 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
   window.addEventListener('resize', resize);
 
   // 결과 그림용: 내 뒤 위쪽에서 골짜기 불빛을 넓게(가로 그림). 잠깐 캔버스 크기를 바꿔 한 번 그리고 되돌림.
-  function snapshot(w, h) {
+  // target(내 불빛 자리)이 있으면 그쪽을 바라봄 → 결과 그림에 내 불빛이 들어감
+  function snapshot(w, h, target) {
     const pr = renderer.getPixelRatio();
     const size = renderer.getSize(new THREE.Vector2());
     const cam = new THREE.PerspectiveCamera(56, w / h, 0.1, 2000);
-    const o = new THREE.Vector3(out0.x, 0, out0.y);
-    cam.position.set(standAt.x - o.x * 3.4, standAt.y + 5.4, standAt.z - o.z * 3.4);
-    cam.lookAt(standAt.x + o.x * 40, standAt.y + 5.4 - 40 * Math.tan(0.46), standAt.z + o.z * 40);
+    const o = target ? new THREE.Vector3(target.x - deckC.x, 0, target.z - deckC.z).normalize() : new THREE.Vector3(out0.x, 0, out0.y);
+    const sa = standFor(Math.atan2(o.z, o.x), new THREE.Vector3());
+    cam.position.set(sa.x - o.x * 4.2, sa.y + 5.6, sa.z - o.z * 4.2);
+    let pitch = 0.3;
+    if (target) {
+      // 내 불빛이 그림 아래쪽 1/3 안에 오도록 조금 더 내려다봄
+      const dx = Math.hypot(target.x - cam.position.x, target.z - cam.position.z);
+      const down = Math.atan2(cam.position.y - target.y, dx);
+      pitch = Math.min(0.42, Math.max(0.3, down - 0.12));
+    }
+    cam.lookAt(cam.position.x + o.x * 40, cam.position.y - 40 * Math.tan(pitch), cam.position.z + o.z * 40);
+    const ry = me.rotation.y;
+    const mp = me.position.clone();
+    me.position.copy(sa);
+    me.rotation.y = Math.atan2(o.x, o.z);
+    me.updateMatrixWorld();
     renderer.setPixelRatio(1);
     renderer.setSize(w, h, false);
     sky.position.copy(cam.position);
@@ -791,7 +817,13 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
     c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h);
     renderer.setPixelRatio(pr);
     renderer.setSize(size.x, size.y, false);
+    me.rotation.y = ry;
+    me.position.copy(mp);
     return c;
+  }
+
+  function lookToward(target) {
+    if (target) focusTarget = Math.atan2(target.z - deckC.z, target.x - deckC.x);
   }
 
   return {
@@ -801,6 +833,7 @@ export async function createWorld({ canvas, trail, eras, scenes, isMobile }) {
     trail,
     deck: deckC,
     snapshot,
+    lookToward,
     setPlayer,
     setPhase(p) {
       phase = p;
