@@ -2,6 +2,9 @@
 // 좌표(미터): x 오른쪽(동), z 아래(남). 각도 a: 앞 방향 = (sin a, cos a) — three.js rotation.y 와 같음.
 const BODY = 0.35; // 사람 반지름
 const CAM = 0.2; // 카메라와 벽 사이
+export const WALL_T = 0.3; // 벽 두께(방 경계선이 벽 한가운데)
+export const CAM_DIST = 4.4; // 카메라가 사람 뒤로 떨어진 거리
+const INSET = WALL_T / 2 + 0.02; // 벽에 거는 것: 벽 안쪽 면 바로 앞
 
 export const ROOMS = [
   { id: 'hall', shape: 'circle', x: 0, z: 0, r: 10 },
@@ -17,7 +20,7 @@ export const DOORS = [
   { to: '2025', x0: -2, x1: 2, z0: -13, z1: -8 },
   { to: '2026', x0: 8, x1: 13, z0: -2, z1: 2 },
 ];
-export const SPAWN = { x: 0, z: 20.3, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄
+export const SPAWN = { x: 0, z: 17.2, a: Math.PI }; // 로비 가운데, 홀(북쪽)을 봄 — 뒤에 카메라 자리가 남게
 export const HALL = { x: 0, z: 0, r: 10 };
 export const CEIL = 5;
 export const DOME = 9;
@@ -129,12 +132,39 @@ function wallSpots(room, n) {
       const t = d / len;
       const nx = Math.sin(s.a);
       const nz = Math.cos(s.a);
-      cands.push({ x: s.ax + (s.bx - s.ax) * t + nx * 0.08, z: s.az + (s.bz - s.az) * t + nz * 0.08, a: s.a });
+      cands.push({ x: s.ax + (s.bx - s.ax) * t + nx * INSET, z: s.az + (s.bz - s.az) * t + nz * INSET, a: s.a });
     }
   }
   const out = [];
   for (let i = 0; i < n; i++) out.push(cands[Math.floor(((i + 0.5) / n) * cands.length)]);
   return out;
+}
+
+// '보기' 버튼에 걸 전시물: 손 닿는 거리 안에서, 바라보는 쪽일수록 먼저(옆 · 뒤는 멀게 침)
+export const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9 };
+export function pickNear(list, me) {
+  const fx = Math.sin(me.a);
+  const fz = Math.cos(me.a);
+  let best = null;
+  let bs = 1e9;
+  for (const s of list) {
+    const reach = s.room === 'hall' ? 2.4 : REACH[s.kind];
+    if (!reach) continue;
+    const dx = s.x - me.x;
+    const dz = s.z - me.z;
+    const d = Math.hypot(dx, dz);
+    if (d > reach) continue;
+    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo') {
+      if (-dx * Math.sin(s.a) - dz * Math.cos(s.a) < 0.4) continue; // 벽 액자는 앞에서만
+    }
+    const facing = d > 1e-6 ? (dx * fx + dz * fz) / d : 1;
+    const score = d * (1.6 - 0.6 * facing);
+    if (score < bs) {
+      bs = score;
+      best = s;
+    }
+  }
+  return best;
 }
 
 const AWARD = /상$|관왕|AWARDS|라이징스타|초이스|음악방송 1위/;
@@ -212,14 +242,15 @@ export function slots(content, photos = []) {
   }
   add({ kind: 'bench', room: 'lobby', x: -4.6, z: 17.3, a: Math.PI / 2, r: 0.7 });
   add({ kind: 'bench', room: 'lobby', x: 4.6, z: 17.3, a: -Math.PI / 2, r: 0.7 });
-  // 로비: 제목 벽(서쪽) · 연표 벽(동쪽) · 사진(남쪽 입구 양옆)
-  add({ kind: 'title', room: 'lobby', x: -6.92, z: 17.25, a: Math.PI / 2 });
-  add({ kind: 'timeline', room: 'lobby', x: 6.92, z: 17.25, a: -Math.PI / 2 });
+  // 로비: 제목 벽(서쪽) · 연표 벽(동쪽) · 사진(남쪽 벽에 고르게)
+  const L = ROOMS.find((r) => r.id === 'lobby');
+  add({ kind: 'title', room: 'lobby', x: L.x0 + INSET, z: 17.25, a: Math.PI / 2 });
+  add({ kind: 'timeline', room: 'lobby', x: L.x1 - INSET, z: 17.25, a: -Math.PI / 2 });
   const lp = photos.filter((p) => p.room === 'lobby');
   lp.forEach((p, i) => {
     const t = lp.length > 1 ? i / (lp.length - 1) : 0.5;
     const x = -5 + t * 10;
-    add({ kind: 'photo', room: 'lobby', x: Math.abs(x) < 2.4 ? Math.sign(x || 1) * 2.4 : x, z: 21.92, a: Math.PI, ref: p });
+    add({ kind: 'photo', room: 'lobby', x, z: L.z1 - INSET, a: Math.PI, ref: p });
   });
   OBST = out.filter((o) => o.r > 0).map((o) => ({ x: o.x, z: o.z, r: o.r }));
   return out;

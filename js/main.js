@@ -1,6 +1,6 @@
 // 시작 파일 — 들어오기 → 박물관을 마음대로 걷기 → 액자 보기 → 1000일 홀에서 불빛 → 그림
 import { dayAt, dateOf } from './days.js';
-import { SPAWN, move, roomAt } from './plan.js';
+import { SPAWN, move, roomAt, pickNear } from './plan.js';
 import { createMuseum } from './museum.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
@@ -114,27 +114,7 @@ function standUp() {
 }
 
 // ── 액자 · 진열대 보기 ─────────────────────────────────────────
-const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9 };
-function findNear() {
-  let best = null;
-  let bd = 1e9;
-  for (const s of museum.slots) {
-    const reach = s.room === 'hall' ? 2.4 : REACH[s.kind];
-    if (!reach) continue;
-    const dx = me.x - s.x;
-    const dz = me.z - s.z;
-    const d = Math.hypot(dx, dz);
-    if (d > reach) continue;
-    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo') {
-      if (dx * Math.sin(s.a) + dz * Math.cos(s.a) < 0.4) continue; // 벽 액자는 앞에서만
-    }
-    if (d < bd) {
-      bd = d;
-      best = s;
-    }
-  }
-  return best;
-}
+const findNear = () => pickNear(museum.slots, { x: me.x, z: me.z, a: yaw }); // 화면이 보는 쪽 기준
 const nearLabel = (s) => {
   if (s.kind === 'photo') return s.ref.caption || '사진';
   if (s.kind === 'bottle') return s.ref.scent || s.ref.album;
@@ -293,6 +273,7 @@ const SHOTS = {
   '2024': { x: -13.6, z: 0.5, a: -Math.PI / 2, p: 0.12 },
   '2025': { x: 0.5, z: -13.6, a: Math.PI, p: 0.12 },
   '2026': { x: 13.6, z: 0.5, a: Math.PI / 2, p: 0.12 },
+  og: { x: 18.4, z: 0.9, a: Math.PI / 2 + 0.12, p: 0.02 }, // 링크 미리보기: 2026 방 안쪽에서 트로피 줄을 봄
 };
 const shot = DEV && Q.get('shot') && SHOTS[Q.get('shot')];
 if (shot) {

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { rng, paint, merge, dotTexture } from './gfx.js';
 import { createAvatar } from './avatar.js';
-import { ROOMS, DOORS, CEIL, slots as planSlots, cameraClamp } from './plan.js';
+import { ROOMS, DOORS, CEIL, WALL_T, CAM_DIST, slots as planSlots, cameraClamp } from './plan.js';
 import { dateOf } from './days.js';
 
 const col = (h) => new THREE.Color(h);
@@ -231,7 +231,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   // ── 벽(문 자리는 비우고 위에 상인방) ─────────────────────────
   {
     const walls = [];
-    const T = 0.3;
+    const T = WALL_T;
     const wallBox = (ax, az, bx, bz, y0, y1, color) => wallBoxT(ax, az, bx, bz, y0, y1, color, T);
     function wallBoxT(ax, az, bx, bz, y0, y1, color, t) {
       const len = Math.hypot(bx - ax, bz - az);
@@ -437,8 +437,9 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       const ar = p.w && p.h ? p.w / p.h : 1.4;
       const h = ar >= 1 ? 1.35 / ar : 1.45;
       const w = ar >= 1 ? 1.35 : 1.45 * ar;
-      borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.05), '#2b2520'), s, 1.8, 0.02));
-      texJobs.push({ s, src: p.src, w, h, y: 1.8 });
+      const y = Math.max(1.8, 1.2 + (h + 0.12) / 2);
+      borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.12, h + 0.12, 0.05), '#2b2520'), s, y, 0.02));
+      texJobs.push({ s, src: p.src, w, h, y });
     } else if (s.kind === 'trophy') {
       pedestals.push(paint(new THREE.BoxGeometry(0.62, 1.0, 0.62).translate(s.x, 0.5, s.z), '#ece7de'));
       const cup = new THREE.LatheGeometry(
@@ -509,8 +510,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   for (const s of S) {
     if (s.kind !== 'title' && s.kind !== 'timeline') continue;
     const tex = s.kind === 'title' ? titleTex : timeTex;
-    borders.push(placeAt(paint(new THREE.BoxGeometry(5.2, 2.7, 0.06), '#6b5034'), s, 2.3, 0.02));
-    const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(5, 2.5), s, 2.3, 0.06), new THREE.MeshBasicMaterial({ map: tex }));
+    borders.push(placeAt(paint(new THREE.BoxGeometry(5.2, 2.7, 0.06), '#6b5034'), s, 2.5, 0.02));
+    const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(5, 2.5), s, 2.5, 0.06), new THREE.MeshBasicMaterial({ map: tex }));
     scene.add(m);
   }
 
@@ -657,7 +658,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     lanternPos.set(0.3, 0.56, 0.1).applyMatrix4(me.matrixWorld);
     myLight.position.copy(lanternPos);
     // 카메라
-    const dist = 4.4;
+    const dist = CAM_DIST;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const target = { x: st.x, y: 1.3, z: st.z };
