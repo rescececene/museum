@@ -1,10 +1,11 @@
 // 박물관 3D — 바닥 · 벽 · 문 · 1000일 홀 둥근 천장(별 = 관람객) · 액자 · 사진 · 향수병 · 트로피 · 의자 · 나
 import * as THREE from 'three';
 import { rng, paint, merge, dotTexture } from './gfx.js';
-import { createAvatar } from './avatar.js';
-import { ROOMS, DOORS, CEIL, WALL_T, CAM_DIST, slots as planSlots, cameraClamp } from './plan.js';
+import { createAvatar, LANTERN, GLOW } from './avatar.js';
+import { ROOMS, DOORS, CEIL, WALL_T, CAM_DIST, ROOM_NAME, SEAT_TOP, slots as planSlots, cameraClamp } from './plan.js';
 import { dateOf } from './days.js';
 import { scentName } from './ui.js';
+import { boardText, fmtViews } from './boards.js';
 
 const col = (h) => new THREE.Color(h);
 export const LOOK_COL = {
@@ -13,9 +14,11 @@ export const LOOK_COL = {
 const STYLE = {
   lobby: { wall: '#f1e8db', floor: '#cdbfae', ceil: '#efe6d8', trim: '#9a7a55' },
   hall: { wall: '#262d47', floor: '#2b2e3c', ceil: '#141a30', trim: '#c9a45c' },
-  '2024': { wall: '#f3e1da', floor: '#b48f70', ceil: '#f2e6e0', trim: '#a87a6a' },
-  '2025': { wall: '#e3ecef', floor: '#a4927c', ceil: '#e9eff1', trim: '#7d93a0' },
-  '2026': { wall: '#2e3550', floor: '#4a3a2e', ceil: '#232945', trim: '#c9a45c' },
+  history: { wall: '#f3e6d6', floor: '#b48f70', ceil: '#f4ebe0', trim: '#a8805f' }, // 역사관: 따뜻한 크림 · 나무
+  album: { wall: '#f8e9ee', floor: '#cdb7b3', ceil: '#fbf1f4', trim: '#c58a9c' }, // 음반관: 향수 가게 분홍
+  awards: { wall: '#2e3550', floor: '#4a3a2e', ceil: '#232945', trim: '#c9a45c' }, // 수상관: 남색 · 금빛
+  photo: { wall: '#f6f4f0', floor: '#a8927a', ceil: '#fbfaf7', trim: '#8d8478' }, // 사진관: 흰 전시벽
+  aw: { wall: '#eef0f4', floor: '#9aa3b0', ceil: '#f6f7fa', trim: '#e8497a' }, // 안원잘부관: 밝은 촬영장 · 분홍 띠
 };
 const STAR_CAP = 30000;
 const DOOR_H = CEIL; // 문은 천장까지 트인 큰 출입구(낮은 통로 천장이 카메라를 가리지 않게)
@@ -169,12 +172,169 @@ async function photoTexture(src, credit = '', stripK = 0) {
   return { tex: t, w: im.naturalWidth, h: im.naturalHeight };
 }
 
+// 글자를 maxW 안에 맞춤(글꼴 크기를 줄임)
+function fitFont(g, text, weight, size, family, maxW, min = 14) {
+  let sz = size;
+  g.font = `${weight} ${sz}px ${family}`;
+  while (g.measureText(text).width > maxW && sz > min) {
+    sz -= 2;
+    g.font = `${weight} ${sz}px ${family}`;
+  }
+  return sz;
+}
+
+// 영상 화면: 썸네일 + 가운데 ▶ + 아래 띠(제목 · 조회수)
+async function screenTexture(src, title, sub) {
+  const im = await loadImage(src);
+  if (!im) return null;
+  const W = 512;
+  const H = Math.round((W * im.naturalHeight) / im.naturalWidth);
+  const SH = 112;
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H + SH;
+  const g = c.getContext('2d');
+  g.drawImage(im, 0, 0, W, H);
+  g.fillStyle = 'rgba(0,0,0,0.35)';
+  g.beginPath();
+  g.arc(W / 2, H / 2, 38, 0, Math.PI * 2);
+  g.fill();
+  g.fillStyle = 'rgba(255,255,255,0.92)';
+  g.beginPath();
+  g.moveTo(W / 2 - 12, H / 2 - 20);
+  g.lineTo(W / 2 + 22, H / 2);
+  g.lineTo(W / 2 - 12, H / 2 + 20);
+  g.closePath();
+  g.fill();
+  g.fillStyle = '#16171d';
+  g.fillRect(0, H, W, SH);
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  fitFont(g, title, 700, 34, '"Walk Sans", sans-serif', W - 40);
+  g.fillStyle = '#f5f1ea';
+  g.fillText(title, 20, H + 48);
+  g.font = '500 26px "Walk Sans", sans-serif';
+  g.fillStyle = '#f39ab7';
+  g.fillText(sub, 20, H + 90);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return { tex: t, aspect: (H + SH) / W };
+}
+
+// 글판(제목 · 안내도 · 채널 간판 · 명대사 월드컵 · 홍보대사 · 수상 기록 · 사실): 제목 + 작은 글 + 줄들
+const BOARD_LOOK = {
+  title: { bg: '#2a2335', ink: '#f6ecd9', sub: 'rgba(246,236,217,0.75)', bar: '#c9a45c' },
+  map: { bg: '#f4f0e7', ink: '#2a2419', sub: '#7b6d58', bar: '#b9a27c' },
+  channel: { bg: '#e8497a', ink: '#ffffff', sub: 'rgba(255,255,255,0.85)', bar: '#ffe066' },
+  worldcup: { bg: '#1f2335', ink: '#f6ecd9', sub: '#c9a45c', bar: '#c9a45c' },
+  cities: { bg: '#f4f0e7', ink: '#2a2419', sub: '#7b6d58', bar: '#e8497a' },
+  awards: { bg: '#1f2335', ink: '#f6ecd9', sub: '#c9a45c', bar: '#c9a45c' },
+  fact: { bg: '#fbf8f2', ink: '#2a2419', sub: '#8a7a60', bar: '#e8497a' },
+};
+function wrapLines(g, text, maxW) {
+  const out = [];
+  let line = '';
+  for (const w of String(text).split(' ')) {
+    const t = line ? `${line} ${w}` : w;
+    if (g.measureText(t).width > maxW && line) {
+      out.push(line);
+      line = w;
+    } else line = t;
+  }
+  if (line) out.push(line);
+  return out;
+}
+function boardCanvas(ref, wM, hM, drawMap) {
+  const W = 1024;
+  const H = Math.round((W * hM) / wM);
+  const c = document.createElement('canvas');
+  c.width = W;
+  c.height = H;
+  const g = c.getContext('2d');
+  const look = BOARD_LOOK[ref.id.startsWith('fact') ? 'fact' : ref.id] || BOARD_LOOK.fact;
+  const bt = boardText(ref);
+  g.fillStyle = look.bg;
+  g.fillRect(0, 0, W, H);
+  const pad = Math.round(W * 0.06);
+  g.fillStyle = look.bar;
+  g.fillRect(pad, pad * 0.8, 80, 5);
+  g.textAlign = 'left';
+  g.textBaseline = 'alphabetic';
+  const small = wM < 2;
+  const tSize = fitFont(g, bt.title, 700, small ? 92 : ref.id === 'title' ? 120 : 78, '"Gowun Batang", serif', W - pad * 2, 30);
+  let y = pad * 0.8 + 30 + tSize;
+  g.fillStyle = look.ink;
+  g.fillText(bt.title, pad, y);
+  if (bt.sub) {
+    g.font = `500 ${small ? 44 : 36}px "Walk Sans", sans-serif`;
+    g.fillStyle = look.sub;
+    y += small ? 64 : 56;
+    g.fillText(bt.sub, pad, y);
+  }
+  if (drawMap) {
+    drawMap(g, pad, y + 30, W - pad * 2, H - y - 30 - pad * 0.7);
+  } else {
+    const lsz = small ? 46 : 38;
+    g.font = `500 ${lsz}px "Walk Sans", sans-serif`;
+    g.fillStyle = look.ink;
+    y += lsz * 0.6;
+    for (const l of bt.lines) {
+      for (const part of wrapLines(g, l, W - pad * 2)) {
+        y += lsz * 1.45;
+        if (y > H - pad * 0.5) break;
+        g.fillText(part, pad, y);
+      }
+    }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+// 한 줄 글 아틀라스(문 간판 · 사진 출처 줄): 같은 글은 한 칸
+function lineAtlas(texts, { w = 512, h = 128, font, bg, ink }) {
+  const list = [...new Set(texts)];
+  let H = 128;
+  while (H < list.length * h) H *= 2;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = H;
+  const g = c.getContext('2d');
+  list.forEach((t, i) => {
+    if (bg) {
+      g.fillStyle = bg;
+      g.fillRect(0, i * h, w, h);
+    }
+    g.fillStyle = ink;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, t, font[0], font[1], font[2], w - 24, 10);
+    g.fillText(t, w / 2, i * h + h / 2 + 2);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const uv = (t) => {
+    const i = list.indexOf(t);
+    return [0, 1 - ((i + 1) * h) / H, 1, 1 - (i * h) / H];
+  };
+  return { tex, uv };
+}
+const uvQuad = (w, h, [u0, v0, u1, v1]) => {
+  const q = new THREE.PlaneGeometry(w, h);
+  const uv = q.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) ? u1 : u0, uv.getY(i) ? v1 : v0);
+  return q;
+};
+
 const placeAt = (geom, s, y, out = 0) => {
   const m = new THREE.Matrix4().makeRotationY(s.a).setPosition(s.x + Math.sin(s.a) * out, y, s.z + Math.cos(s.a) * out);
   return geom.applyMatrix4(m);
 };
 
-export async function createMuseum({ canvas, content, photos = [], posters = {}, isMobile }) {
+export async function createMuseum({ canvas, content, photos = [], posters = {}, atlases = [], aw = null, isMobile, camDist = CAM_DIST }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
@@ -396,7 +556,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   let mineN = 0;
 
   // ── 전시물 ───────────────────────────────────────────────────
-  const S = planSlots(content, photos);
+  const S = planSlots(content, photos, { aw });
   const eraById = new Map(content.ERAS.map((e) => [e.id, e]));
   const cells = [];
   const cellOf = new Map();
@@ -407,7 +567,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   for (const s of S) {
     if (s.kind === 'scene' || s.kind === 'trophy') {
       const e = eraById.get(s.ref.era);
-      addCell(s, { top: `${dateOf(s.ref.day)} · ${s.ref.day.toLocaleString('ko-KR')}일째`, title: s.ref.title, line: posters[s.ref.yt] ? '' : s.ref.line, dark: s.room === '2026' || s.room === 'hall' || s.kind === 'trophy', era: e });
+      addCell(s, { top: `${dateOf(s.ref.day)} · ${s.ref.day.toLocaleString('ko-KR')}일째`, title: s.ref.title, line: posters[s.ref.yt] ? '' : s.ref.line, dark: s.room === 'awards' || s.room === 'hall' || s.kind === 'trophy', era: e });
     } else if (s.kind === 'bottle') {
       addCell(s, { top: s.ref.album, title: s.ref.scent || s.ref.album, dark: true });
     }
@@ -428,6 +588,9 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     labels.push(placeAt(paint(q, '#ffffff'), s, y, out));
   };
   const texJobs = [];
+  const galleryJobs = [];
+  const boardJobs = [];
+  const signJobs = [];
   for (const s of S) {
     if (s.kind === 'scene') {
       const poster = posters[s.ref.yt];
@@ -452,11 +615,21 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
         borders.push(placeAt(paint(new THREE.BoxGeometry(1.42, 0.78, 0.05), '#6b5034'), s, 1.7, 0.02));
         labelQuad(s, 1.3, 0.65, 1.7, 0.05, s);
       }
+    } else if (s.kind === 'photo' && s.ref.atlas >= 0) {
+      galleryJobs.push(s); // 사진관 벽: 아래에서 아틀라스로 한꺼번에
+    } else if (s.kind === 'screen') {
+      borders.push(placeAt(paint(new THREE.BoxGeometry(2.34, 1.86, 0.07), '#1d1f26'), s, 2.1, 0.02));
+      texJobs.push({ s, screen: true, w: 2.2, y: 2.1 });
+    } else if (s.kind === 'board') {
+      boardJobs.push(s);
+    } else if (s.kind === 'sign') {
+      signJobs.push(s);
     } else if (s.kind === 'photo') {
       const p = s.ref;
+      const big = s.bay ? 1.6 : 1.35; // 음반관 앨범 표지는 크게
       const ar = p.w && p.h ? p.w / p.h : 1.4;
-      const h = ar >= 1 ? 1.35 / ar : 1.45;
-      const w = ar >= 1 ? 1.35 : 1.45 * ar;
+      const h = ar >= 1 ? big / ar : big * 1.07;
+      const w = ar >= 1 ? big : big * 1.07 * ar;
       const sh = p.credit ? STRIP : 0; // 출처 띠(텍스처 쪽과 같은 규칙)
       const y = Math.max(1.8, 1.2 + (h + sh + 0.12) / 2);
       borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.12, h + sh + 0.12, 0.05), '#2b2520'), s, y, 0.02));
@@ -481,9 +654,9 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       pools.push(paint(new THREE.PlaneGeometry(3.4, 3.4).rotateX(-Math.PI / 2).translate(s.x, 0.012, s.z), c));
     } else if (s.kind === 'bench') {
       const g = [
-        paint(new THREE.BoxGeometry(1.5, 0.08, 0.5).translate(0, 0.45, 0), '#8a6a4a'),
-        paint(new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(-0.65, 0.22, 0), '#5c4430'),
-        paint(new THREE.BoxGeometry(0.08, 0.45, 0.45).translate(0.65, 0.22, 0), '#5c4430'),
+        paint(new THREE.BoxGeometry(1.5, 0.06, 0.5).translate(0, SEAT_TOP.bench - 0.03, 0), '#8a6a4a'), // 앉는 판(윗면 = SEAT_TOP.bench)
+        paint(new THREE.BoxGeometry(0.08, SEAT_TOP.bench - 0.06, 0.45).translate(-0.65, (SEAT_TOP.bench - 0.06) / 2, 0), '#5c4430'),
+        paint(new THREE.BoxGeometry(0.08, SEAT_TOP.bench - 0.06, 0.45).translate(0.65, (SEAT_TOP.bench - 0.06) / 2, 0), '#5c4430'),
       ];
       const m = new THREE.Matrix4().makeRotationY(s.a + Math.PI / 2).setPosition(s.x, 0, s.z);
       g.forEach((x) => pedestals.push(x.applyMatrix4(m)));
@@ -491,57 +664,83 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       pedestals.push(paint(new THREE.CylinderGeometry(0.32, 0.34, 0.12, 16).translate(s.x, 0.06, s.z), '#b86a5a'));
     }
   }
-  // 로비 제목 벽 · 연표 벽
-  const N = content.SCENES.reduce((m, s) => Math.max(m, s.day), 1);
-  const titleTex = await bigPanel((g, w, h) => {
-    g.fillStyle = '#2a2335';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#c9a45c';
-    g.fillRect(70, 96, 90, 4);
-    g.fillStyle = '#f6ecd9';
-    g.font = '700 92px "Gowun Batang", serif';
-    g.fillText('리센느', 70, 220);
-    g.fillText('향기 박물관', 70, 330);
-    g.font = '500 30px "Walk Sans", sans-serif';
-    g.fillStyle = 'rgba(246,236,217,0.75)';
-    g.fillText('향기로 다시 떠올리는 장면들 · 2024. 3. 26. 부터', 70, 420);
-  });
-  const timeTex = await bigPanel((g, w, h) => {
-    g.fillStyle = '#f4f0e7';
-    g.fillRect(0, 0, w, h);
-    g.fillStyle = '#2a2419';
-    g.font = '700 44px "Gowun Batang", serif';
-    g.fillText('1000일 연표', 60, 90);
-    const years = [['2024', '데뷔 · 리마인 · LOVE ATTACK'], ['2025', 'Glow Up · Deja Vu · Heart Drop · Bloom'], ['2026', 'Runaway · 첫 1위 · PULSE · 시상식']];
-    years.forEach(([y, t], i) => {
-      const yy = 170 + i * 105;
-      g.fillStyle = '#b9a27c';
-      g.fillRect(60, yy - 30, 6, 46);
-      g.fillStyle = '#2a2419';
-      g.font = '700 38px "Gowun Batang", serif';
-      g.fillText(y, 84, yy);
-      g.font = '500 26px "Walk Sans", sans-serif';
-      g.fillStyle = '#5f5443';
-      g.fillText(t, 200, yy);
-    });
-    g.font = '500 24px "Walk Sans", sans-serif';
-    g.fillStyle = '#8a7a60';
-    g.fillText(`서쪽 2024 · 북쪽 2025 · 동쪽 2026 · 가운데 1000일 홀`, 60, 480);
-  });
-  for (const s of S) {
-    if (s.kind !== 'title' && s.kind !== 'timeline') continue;
-    const tex = s.kind === 'title' ? titleTex : timeTex;
-    borders.push(placeAt(paint(new THREE.BoxGeometry(5.2, 2.7, 0.06), '#6b5034'), s, 2.5, 0.02));
-    const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(5, 2.5), s, 2.5, 0.06), new THREE.MeshBasicMaterial({ map: tex }));
-    scene.add(m);
+  // 글판: 테두리 + 캔버스 그림(안내도는 평면도)
+  try {
+    await Promise.all([document.fonts.load('700 96px "Gowun Batang"'), document.fonts.load('500 36px "Walk Sans"')]);
+  } catch {
+    /* 기본 글꼴 */
+  }
+  const drawMap = (g, x, y, w, h) => {
+    // 관 배치를 위에서 본 그림 — 로비(지금 계신 곳)에 점
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const r of ROOMS) {
+      const b = r.shape === 'circle' ? [r.x - r.r, r.x + r.r, r.z - r.r, r.z + r.r] : [r.x0, r.x1, r.z0, r.z1];
+      minX = Math.min(minX, b[0]);
+      maxX = Math.max(maxX, b[1]);
+      minZ = Math.min(minZ, b[2]);
+      maxZ = Math.max(maxZ, b[3]);
+    }
+    const k = Math.min(w / (maxX - minX), h / (maxZ - minZ));
+    const ox = x + (w - (maxX - minX) * k) / 2;
+    const oz = y + (h - (maxZ - minZ) * k) / 2;
+    const X = (v) => ox + (v - minX) * k;
+    const Z = (v) => oz + (v - minZ) * k;
+    g.fillStyle = '#d9cdb8';
+    for (const d of DOORS) g.fillRect(X(d.x0), Z(d.z0), (d.x1 - d.x0) * k, (d.z1 - d.z0) * k);
+    for (const r of ROOMS) {
+      g.fillStyle = STYLE[r.id].wall;
+      g.strokeStyle = '#7b6d58';
+      g.lineWidth = 3;
+      g.beginPath();
+      if (r.shape === 'circle') g.arc(X(r.x), Z(r.z), r.r * k, 0, Math.PI * 2);
+      else g.rect(X(r.x0), Z(r.z0), (r.x1 - r.x0) * k, (r.z1 - r.z0) * k);
+      g.fill();
+      g.stroke();
+      const cx = r.shape === 'circle' ? r.x : (r.x0 + r.x1) / 2;
+      const cz = r.shape === 'circle' ? r.z : (r.z0 + r.z1) / 2;
+      const dark = r.id === 'hall' || r.id === 'awards';
+      g.fillStyle = dark ? '#f6ecd9' : '#2a2419';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      fitFont(g, ROOM_NAME[r.id], 700, 40, '"Gowun Batang", serif', (r.shape === 'circle' ? r.r * 1.6 : r.x1 - r.x0) * k - 10, 16);
+      g.fillText(ROOM_NAME[r.id], X(cx), Z(cz));
+    }
+    // 지금 계신 곳
+    const L = ROOMS.find((r) => r.id === 'lobby');
+    g.fillStyle = '#e8497a';
+    g.beginPath();
+    g.arc(X((L.x0 + L.x1) / 2), Z(L.z1 - 3.5), 11, 0, Math.PI * 2);
+    g.fill();
+    g.font = '500 26px "Walk Sans", sans-serif';
+    g.fillStyle = '#e8497a';
+    g.fillText('지금 계신 곳', X((L.x0 + L.x1) / 2), Z(L.z1 - 3.5) + 34);
+  };
+  for (const s of boardJobs) {
+    const w = s.w || 3.4;
+    const h = s.h || 2.2;
+    const y = s.id.startsWith('fact') ? 1.85 : 2.45;
+    borders.push(placeAt(paint(new THREE.BoxGeometry(w + 0.16, h + 0.16, 0.06), s.room === 'aw' ? '#2b2b33' : '#6b5034'), s, y, 0.02));
+    const tex = boardCanvas(s.ref || { id: s.id }, w, h, s.id === 'map' ? drawMap : null);
+    scene.add(new THREE.Mesh(placeAt(new THREE.PlaneGeometry(w, h), s, y, 0.06), new THREE.MeshBasicMaterial({ map: tex })));
+  }
+  // 문 간판: 통로에 매달린 판(앞뒤 두 장) — 그쪽에서 보면 건너편 관 이름
+  if (signJobs.length) {
+    const sa = lineAtlas(signJobs.map((s) => s.text), { w: 512, h: 128, font: [700, 64, '"Gowun Batang", serif'], bg: '#1f2335', ink: '#f4e8d2' });
+    const q = signJobs.map((s) => placeAt(paint(uvQuad(2.1, 0.52, sa.uv(s.text)), '#ffffff'), s, 3.95, 0));
+    scene.add(new THREE.Mesh(merge(q), new THREE.MeshBasicMaterial({ map: sa.tex, vertexColors: true })));
   }
 
   // 앨범 이름 벽 글씨: 그 앨범의 첫 벽 액자 위(투명 바탕 글자 — 벽에 쓴 것처럼)
   {
     const firsts = [];
     for (const e of content.ERAS) {
-      const s = S.find((x) => x.kind === 'scene' && x.room !== 'hall' && x.ref.era === e.id);
+      const s = S.find((x) => x.kind === 'scene' && x.room === 'history' && x.ref.era === e.id);
       if (s) firsts.push({ s, e });
+      const b = S.find((x) => x.kind === 'bottle' && x.bay === e.id);
+      if (b) firsts.push({ s: { x: b.wallX, z: b.wallZ, a: b.a, room: 'album' }, e });
     }
     if (firsts.length) {
       const cw = 1024;
@@ -557,7 +756,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       const g = c.getContext('2d');
       firsts.forEach(({ s, e }, i) => {
         const y = i * ch;
-        const darkWall = s.room === '2026';
+        const darkWall = s.room === 'awards';
         g.fillStyle = darkWall ? '#f3e7cf' : '#3a2f24';
         g.textAlign = 'center';
         g.font = '700 110px "Gowun Batang", serif';
@@ -593,8 +792,56 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   // 사진 · 영상 포스터(각자 텍스처, 늦게 와도 됨)
   let photosDone = false;
   const creditsDrawn = [];
-  Promise.all(
-    texJobs.map(async (j) => {
+  // 사진관: 액자 테두리 · 출처 줄은 지금, 사진은 아틀라스가 오면
+  const GMAX = 0.78; // 사진관 액자 긴 변(m)
+  const gSize = (p) => {
+    const ar = p.w && p.h ? p.w / p.h : 1;
+    return ar >= 1 ? [GMAX, GMAX / ar] : [GMAX * ar, GMAX];
+  };
+  if (galleryJobs.length) {
+    const gb = [];
+    const cl = lineAtlas(galleryJobs.map((s) => s.ref.credit || ''), { w: 1024, h: 64, font: [500, 34, '"Walk Sans", sans-serif'], ink: '#5a4e3c' });
+    const cq = [];
+    for (const s of galleryJobs) {
+      const [w, h] = gSize(s.ref);
+      gb.push(placeAt(paint(new THREE.BoxGeometry(w + 0.07, h + 0.07, 0.04), '#2b2520'), s, s.y, 0.02));
+      if (s.ref.credit) {
+        cq.push(placeAt(paint(uvQuad(0.9, 0.056, cl.uv(s.ref.credit)), '#ffffff'), s, s.y - h / 2 - 0.075, 0.03));
+        creditsDrawn.push(s.ref.credit);
+      }
+    }
+    lambert(gb);
+    scene.add(new THREE.Mesh(merge(cq), new THREE.MeshBasicMaterial({ map: cl.tex, vertexColors: true, transparent: true, depthWrite: false })));
+  }
+  const atlasJobs = atlases.map(async (src, k) => {
+    const im = await loadImage(src);
+    if (!im) return;
+    const tex = new THREE.Texture(im);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    tex.needsUpdate = true;
+    const q = galleryJobs.filter((s) => s.ref.atlas === k).map((s) => {
+      const [w, h] = gSize(s.ref);
+      return placeAt(paint(uvQuad(w, h, s.ref.uv), '#ffffff'), s, s.y, 0.045);
+    });
+    if (q.length) {
+      const m = new THREE.Mesh(merge(q), new THREE.MeshBasicMaterial({ map: tex, vertexColors: true }));
+      imgMeshes.push(m);
+      scene.add(m);
+    }
+  });
+  Promise.all([
+    ...atlasJobs,
+    ...texJobs.map(async (j) => {
+      if (j.screen) {
+        const v = j.s.ref;
+        const t = await screenTexture(v.thumb, v.title, `조회수 ${fmtViews(v.views)}회 · ${v.date}`);
+        if (!t) return;
+        const m = new THREE.Mesh(placeAt(new THREE.PlaneGeometry(j.w, j.w * t.aspect), j.s, j.y, 0.06), new THREE.MeshBasicMaterial({ map: t.tex }));
+        imgMeshes.push(m);
+        scene.add(m);
+        return;
+      }
       const sh = j.credit ? STRIP : 0;
       const t = await photoTexture(j.src, j.credit, sh / j.w);
       if (!t) return;
@@ -603,7 +850,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       scene.add(m);
       if (j.credit) creditsDrawn.push(j.credit);
     }),
-  ).then(() => {
+  ]).then(() => {
     photosDone = true;
   });
 
@@ -611,7 +858,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   const driftMats = [];
   {
     const R = rng(8);
-    const sets = { '2024': ['#f6c4d2', 0.08, 0.3, 0.55], '2025': ['#eaf6ff', 0.1, 0.25, 0.35], '2026': ['#ffe2a8', 0.06, 0.6, 0.85], hall: ['#ffe9b8', 0.05, 0.4, 0.9] };
+    const sets = { history: ['#f6c4d2', 0.08, 0.3, 0.55], album: ['#f7d3e0', 0.09, 0.25, 0.45], awards: ['#ffe2a8', 0.06, 0.6, 0.85], hall: ['#ffe9b8', 0.05, 0.4, 0.9] };
     for (const [room, [c, size, speed, op]] of Object.entries(sets)) {
       const r = ROOMS.find((x) => x.id === room);
       const arr = [];
@@ -651,7 +898,7 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
   // ── 나 ───────────────────────────────────────────────────────
   const me = createAvatar(0);
   scene.add(me);
-  const myLight = new THREE.PointLight('#ffcf8a', 3, 7, 1.7);
+  const myLight = new THREE.PointLight(GLOW, 3, 7, 1.7); // 응원봉 빛
   scene.add(myLight);
   const lanternPos = new THREE.Vector3();
   let stepPhase = 0;
@@ -670,7 +917,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
 
   function setPlayer(st, dt) {
     if (st.moving) stepPhase += dt * 8;
-    me.position.set(st.x, st.sitting ? -0.32 : 0, st.z);
+    me.position.set(st.x, st.sitting ? (st.seatY || 0) - 0.02 : 0, st.z); // 의자 · 방석 위에 올라앉음
+    me.userData.setSitting(st.sitting);
     me.rotation.y = st.a;
     me.userData.step(stepPhase, st.moving);
     if (st.emote != null) {
@@ -678,14 +926,12 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
       emoteT = 0;
     }
     emoteT += dt;
-    if (emoteK === 0 && emoteT < 1.2) me.rotation.z = Math.sin(emoteT * 14) * 0.12;
-    else if (emoteK === 2 && emoteT < 1.2) me.position.y += Math.abs(Math.sin(emoteT * 12)) * 0.08;
-    else me.rotation.z = 0;
+    me.userData.pose(emoteK, emoteT, stepPhase, st.moving && !st.sitting); // 박수 = 손뼉 · 인사 = 손 흔들기(몸은 안 뜀)
     me.updateMatrixWorld();
-    lanternPos.set(0.3, 0.56, 0.1).applyMatrix4(me.matrixWorld);
+    lanternPos.copy(LANTERN).applyMatrix4(me.userData.stick.matrixWorld); // 응원봉은 오른손을 따라 옮겨 다님
     myLight.position.copy(lanternPos);
     // 카메라
-    const dist = CAM_DIST;
+    const dist = camDist;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const target = { x: st.x, y: 1.3, z: st.z };
@@ -799,5 +1045,8 @@ export async function createMuseum({ canvas, content, photos = [], posters = {},
     photosReady: () => photosDone,
     credits: () => creditsDrawn.slice(),
     emoting: () => (emoteK === 0 || emoteK === 2) && emoteT < 1.2,
+    hands: () => me.userData.hands(),
+    meY: () => me.position.y,
+    legs: () => me.userData.legsShown(),
   };
 }

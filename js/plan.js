@@ -6,23 +6,30 @@ export const WALL_T = 0.3; // 벽 두께(방 경계선이 벽 한가운데)
 export const CAM_DIST = 4.4; // 카메라가 사람 뒤로 떨어진 거리
 const INSET = WALL_T / 2 + 0.02; // 벽에 거는 것: 벽 안쪽 면 바로 앞
 
+// 관: 가운데 1000일 홀 — 서 역사관 · 북 음반관 · 동 수상관 · 남 로비, 로비 서쪽 사진관 · 동쪽 안원잘부관
 export const ROOMS = [
   { id: 'hall', shape: 'circle', x: 0, z: 0, r: 10 },
-  { id: 'lobby', shape: 'rect', x0: -7, x1: 7, z0: 12.5, z1: 22 },
-  { id: '2024', shape: 'rect', x0: -24, x1: -12, z0: -6, z1: 6 },
-  { id: '2025', shape: 'rect', x0: -6, x1: 6, z0: -24, z1: -12 },
-  { id: '2026', shape: 'rect', x0: 12, x1: 28, z0: -8, z1: 8 },
+  { id: 'lobby', shape: 'rect', x0: -8, x1: 8, z0: 12.5, z1: 26 },
+  { id: 'history', shape: 'rect', x0: -36, x1: -12, z0: -6, z1: 6 },
+  { id: 'album', shape: 'rect', x0: -10, x1: 10, z0: -28, z1: -12 },
+  { id: 'awards', shape: 'rect', x0: 12, x1: 28, z0: -8, z1: 8 },
+  { id: 'photo', shape: 'rect', x0: -26, x1: -10, z0: 13, z1: 27 },
+  { id: 'aw', shape: 'rect', x0: 10, x1: 28, z0: 12, z1: 28 },
 ];
-// 문(통로): 양쪽 방에 넉넉히 겹침
+export const ROOM_NAME = { lobby: '로비', hall: '1000일 홀', history: '역사관', album: '음반관', awards: '수상관', photo: '사진관', aw: '안원잘부관' };
+// 문(통로): 양쪽 방에 넉넉히 겹침. from = 통로 건너편 방
 export const DOORS = [
-  { to: 'lobby', x0: -2, x1: 2, z0: 8, z1: 13.5 },
-  { to: '2024', x0: -13, x1: -8, z0: -2, z1: 2 },
-  { to: '2025', x0: -2, x1: 2, z0: -13, z1: -8 },
-  { to: '2026', x0: 8, x1: 13, z0: -2, z1: 2 },
+  { to: 'lobby', from: 'hall', x0: -2, x1: 2, z0: 8, z1: 13.5 },
+  { to: 'history', from: 'hall', x0: -13, x1: -8, z0: -2, z1: 2 },
+  { to: 'album', from: 'hall', x0: -2, x1: 2, z0: -13, z1: -8 },
+  { to: 'awards', from: 'hall', x0: 8, x1: 13, z0: -2, z1: 2 },
+  { to: 'photo', from: 'lobby', x0: -11, x1: -7, z0: 17.5, z1: 21.5 },
+  { to: 'aw', from: 'lobby', x0: 7, x1: 11, z0: 17.5, z1: 21.5 },
 ];
-export const SPAWN = { x: 0, z: 17.2, a: Math.PI }; // 로비 가운데, 홀(북쪽)을 봄 — 뒤에 카메라 자리가 남게
+export const SPAWN = { x: 0, z: 21.2, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄 — 뒤에 카메라 자리가 남게
 export const HALL = { x: 0, z: 0, r: 10 };
 export const CEIL = 5;
+export const SEAT_TOP = { bench: 0.32, cushion: 0.12 }; // 앉는 면 높이(m) — 사람 크기에 맞춘 낮은 의자
 export const DOME = 9;
 export const DOOR_H = 3.3;
 
@@ -169,7 +176,7 @@ function wallSpots(room, n) {
 }
 
 // '보기' 버튼에 걸 전시물: 손 닿는 거리 안에서, 바라보는 쪽일수록 먼저(옆 · 뒤는 멀게 침)
-export const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9 };
+export const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9, screen: 2.9, board: 2.8 };
 export function pickNear(list, me) {
   const fx = Math.sin(me.a);
   const fz = Math.cos(me.a);
@@ -177,12 +184,12 @@ export function pickNear(list, me) {
   let bs = 1e9;
   for (const s of list) {
     const reach = s.kind === 'scene' && s.room === 'hall' ? 2.4 : REACH[s.kind];
-    if (!reach || !s.ref) continue;
+    if (!reach || !s.ref || s.pick === false) continue;
     const dx = s.x - me.x;
     const dz = s.z - me.z;
     const d = Math.hypot(dx, dz);
     if (d > reach) continue;
-    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo') {
+    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo' || s.kind === 'screen' || (s.kind === 'board' && s.wall)) {
       if (-dx * Math.sin(s.a) - dz * Math.cos(s.a) < 0.4) continue; // 벽 액자는 앞에서만
     }
     const facing = d > 1e-6 ? (dx * fx + dz * fz) / d : 1;
@@ -195,67 +202,33 @@ export function pickNear(list, me) {
   return best;
 }
 
-const AWARD = /상$|관왕|AWARDS|라이징스타|초이스|음악방송 1위/;
-const yearOf = (iso) => iso.slice(0, 4);
+export const AWARD = /상$|관왕|AWARDS|라이징스타|초이스|음악방송 1위/;
+const room = (id) => ROOMS.find((r) => r.id === id);
+// 벽 한 면에서 (가운데 c, 벽을 따라 off) 자리 — side: 'N'|'S'|'W'|'E'
+function onWall(id, side, c) {
+  const r = room(id);
+  if (side === 'N') return { x: c, z: r.z0 + INSET, a: 0 };
+  if (side === 'S') return { x: c, z: r.z1 - INSET, a: Math.PI };
+  if (side === 'W') return { x: r.x0 + INSET, z: c, a: Math.PI / 2 };
+  return { x: r.x1 - INSET, z: c, a: -Math.PI / 2 };
+}
+// 0 ≤ i < n 을 a..b 사이에 고르게
+const spread = (a, b, i, n) => (n <= 1 ? (a + b) / 2 : a + ((b - a) * i) / (n - 1));
 
-// 전시물 자리: {kind:'scene'|'trophy'|'photo'|'bottle'|'bench'|'title'|'timeline', room, x, z, a, r(막는 반지름, 0 이면 안 막음), ref}
-export function slots(content, photos = []) {
+/**
+ * 전시물 자리: {kind, room, x, z, a, y?, r(막는 반지름, 0 이면 안 막음), ref, …}
+ * kind: scene(액자) · photo · trophy · bottle · screen(영상) · board(글판: id) · sign(문 간판: text) · bench · cushion
+ * photos: photos.js 의 PHOTOS(room 'photo' = 사진관 · 'album:<era>' = 음반관), extra.aw: annwj.js 의 AW(없으면 안원잘부관은 간판만)
+ */
+export function slots(content, photos = [], extra = {}) {
   const out = [];
   const add = (o) => out.push({ r: 0, ref: null, ...o });
   const scenes = content.SCENES;
-  const byRoom = { '2024': [], '2025': [], '2026': [] };
-  const trophies = [];
-  for (const s of scenes) {
-    if (s.day === 1000) {
-      add({ kind: 'scene', room: 'hall', x: 0, z: 0, a: Math.PI, r: 0.9, ref: s }); // 홀 가운데 명판
-      continue;
-    }
-    if (AWARD.test(s.title)) trophies.push(s);
-    else (byRoom[yearOf(s.date)] || byRoom['2026']).push(s);
-  }
-  // 방마다: 장면과 사진을 섞어 벽에 걸기(장면은 날짜 순, 사진은 사이사이)
-  for (const room of ['2024', '2025', '2026']) {
-    const sc = byRoom[room];
-    const ph = photos.filter((p) => p.room === room);
-    const items = [];
-    const per = sc.length ? ph.length / sc.length : ph.length;
-    let k = 0;
-    sc.forEach((s, i) => {
-      items.push({ kind: 'scene', ref: s });
-      const until = Math.round((i + 1) * per);
-      for (; k < until && k < ph.length; k++) items.push({ kind: 'photo', ref: ph[k] });
-    });
-    for (; k < ph.length; k++) items.push({ kind: 'photo', ref: ph[k] });
-    wallSpots(room, items.length).forEach((p, i) => add({ ...items[i], room, ...p }));
-  }
-  // 2026 방 가운데 수상 진열(트로피)
-  trophies.forEach((s, i) => {
-    const t = trophies.length > 1 ? i / (trophies.length - 1) : 0.5;
-    add({ kind: 'trophy', room: '2026', x: 15.5 + t * 10, z: -3, a: 0, r: 0.45, ref: s }); // 명패가 가운데 길(z=0)을 봄
-  });
-  // 향수병 받침: 앨범마다(그 앨범이 나온 해의 방 가운데 줄)
-  const eras = content.ERAS;
-  const perRoom = {};
-  for (const e of eras) {
-    const sc = scenes.find((s) => s.era === e.id);
-    const room = sc ? yearOf(sc.date) : '2026';
-    (perRoom[room] = perRoom[room] || []).push(e);
-  }
-  // 받침 줄: 문에서 들어오는 길(2024 · 2026 은 z=0, 2025 는 x=0)을 비켜서 놓음
-  const ROW = {
-    '2024': (t) => ({ x: -18 + t * 6, z: 3 }),
-    '2025': (t) => ({ x: t * 7, z: -20.5 }),
-    '2026': (t) => ({ x: 20 + t * 9, z: 3.6 }),
-  };
-  for (const [room, list] of Object.entries(perRoom)) {
-    if (!ROW[room]) continue;
-    list.forEach((e, i) => {
-      const t = list.length > 1 ? i / (list.length - 1) - 0.5 : 0;
-      const p = ROW[room](t);
-      add({ kind: 'bottle', room, x: p.x, z: p.z, a: 0, r: 0.5, ref: e });
-    });
-  }
-  // 앉을 곳(모두 가운데 명판을 봄): 홀 대각선 의자 4 · 가운데 둘레 방석 8 — 문으로 가는 십자 길은 비워 둠
+  const aw = extra.aw || null;
+
+  // ── 1000일 홀: 가운데 명판 · 대각선 의자 4 · 둘레 방석 8(문으로 가는 십자 길은 비움) ──
+  const k1000 = scenes.find((s) => s.day === 1000);
+  if (k1000) add({ kind: 'scene', room: 'hall', x: 0, z: 0, a: Math.PI, r: 0.9, ref: k1000 });
   for (let i = 0; i < 4; i++) {
     const ang = Math.PI / 4 + (i * Math.PI) / 2;
     const x = Math.sin(ang) * 7.2;
@@ -268,18 +241,98 @@ export function slots(content, photos = []) {
     const z = Math.cos(ang) * 3.3;
     add({ kind: 'cushion', room: 'hall', x, z, a: Math.atan2(-x, -z), r: 0.3 });
   }
-  add({ kind: 'bench', room: 'lobby', x: -4.6, z: 17.3, a: Math.PI / 2, r: 0.7 });
-  add({ kind: 'bench', room: 'lobby', x: 4.6, z: 17.3, a: -Math.PI / 2, r: 0.7 });
-  // 로비: 제목 벽(서쪽) · 연표 벽(동쪽) · 사진(남쪽 벽에 고르게)
-  const L = ROOMS.find((r) => r.id === 'lobby');
-  add({ kind: 'title', room: 'lobby', x: L.x0 + INSET, z: 17.25, a: Math.PI / 2 });
-  add({ kind: 'timeline', room: 'lobby', x: L.x1 - INSET, z: 17.25, a: -Math.PI / 2 });
-  const lp = photos.filter((p) => p.room === 'lobby');
-  lp.forEach((p, i) => {
-    const t = lp.length > 1 ? i / (lp.length - 1) : 0.5;
-    const x = -5 + t * 10;
-    add({ kind: 'photo', room: 'lobby', x, z: L.z1 - INSET, a: Math.PI, ref: p });
+
+  // ── 역사관: 데뷔부터 999일까지 큰 날을 벽을 따라 날짜 순서로(들어가서 한 바퀴 돌아 나옴) ──
+  const hist = scenes.filter((s) => s.day !== 1000).sort((p, q) => p.day - q.day);
+  wallSpots('history', hist.length).forEach((p, i) => add({ kind: 'scene', room: 'history', ...p, ref: hist[i] }));
+
+  // ── 음반관: 앨범마다 칸 하나(벽에 표지 + 위에 앨범 이름 · 향, 앞에 향수병) — 서 2 · 북 4 · 동 2, 뮤비 화면은 남쪽 벽 ──
+  const A = room('album');
+  const bays = [
+    ['W', -16], ['W', -24],
+    ['N', -7.5], ['N', -2.5], ['N', 2.5], ['N', 7.5],
+    ['E', -24], ['E', -16],
+  ];
+  content.ERAS.forEach((e, i) => {
+    const [side, c] = bays[i % bays.length];
+    const w = onWall('album', side, c);
+    const n = { x: Math.sin(w.a), z: Math.cos(w.a) };
+    const cover = photos.find((p) => p.room === `album:${e.id}` && p.credit === '앨범 표지');
+    if (cover) add({ kind: 'photo', room: 'album', ...w, ref: cover, bay: e.id });
+    add({ kind: 'bottle', room: 'album', x: w.x + n.x * 1.5, z: w.z + n.z * 1.5, a: w.a, r: 0.5, ref: e, bay: e.id, wallX: w.x, wallZ: w.z });
   });
+  const stills = photos.filter((p) => p.room && p.room.startsWith('album:') && p.credit !== '앨범 표지');
+  const sx = [];
+  for (let i = 0; i < stills.length; i++) {
+    // 남쪽 벽 두 조각(문 x −2..2 양옆): 서쪽 조각 먼저
+    const half = Math.ceil(stills.length / 2);
+    sx.push(i < half ? spread(-8.4, -3.4, i, half) : spread(3.4, 8.4, i - half, stills.length - half));
+  }
+  stills.forEach((p, i) => add({ kind: 'photo', room: 'album', ...onWall('album', 'S', sx[i]), ref: p }));
+  add({ kind: 'bench', room: 'album', x: -3, z: (A.z0 + A.z1) / 2, a: Math.PI / 2, r: 0.7 });
+  add({ kind: 'bench', room: 'album', x: 3, z: (A.z0 + A.z1) / 2, a: -Math.PI / 2, r: 0.7 });
+
+  // ── 수상관: 상 받은 날마다 트로피(가운데 길을 봄) + 안쪽 벽에 수상 기록 판 ──
+  const trophies = scenes.filter((s) => s.day !== 1000 && AWARD.test(s.title));
+  trophies.forEach((s, i) => add({ kind: 'trophy', room: 'awards', x: spread(15.5, 25.5, i, trophies.length), z: -3, a: 0, r: 0.45, ref: s }));
+  add({ kind: 'board', id: 'awards', room: 'awards', wall: true, w: 4.2, h: 2.4, ...onWall('awards', 'E', 0), ref: { id: 'awards', list: trophies } });
+  add({ kind: 'bench', room: 'awards', x: 20.5, z: 3.4, a: Math.PI, r: 0.7 });
+
+  // ── 사진관: 벽을 따라 세 줄(아래 줄만 보기 버튼 — 카드에서 넘겨 봄) ──
+  const gal = photos.filter((p) => p.room === 'photo');
+  const ROWS = [1.6, 2.55, 3.5];
+  const cols = Math.ceil(gal.length / ROWS.length);
+  wallSpots('photo', cols).forEach((p, c) => {
+    for (let r = 0; r < ROWS.length; r++) {
+      const ph = gal[c * ROWS.length + r];
+      if (ph) add({ kind: 'photo', room: 'photo', ...p, y: ROWS[r], row: r, pick: r === 0, ref: ph });
+    }
+  });
+  add({ kind: 'bench', room: 'photo', x: -18, z: 18, a: 0, r: 0.7 });
+  add({ kind: 'bench', room: 'photo', x: -18, z: 22, a: Math.PI, r: 0.7 });
+
+  // ── 안원잘부관: 안쪽 벽에 채널 간판 · 명대사 월드컵 · 홍보대사 지도, 남북 벽에 영상 화면, 문 쪽 벽에 사실 판 ──
+  add({ kind: 'board', id: 'channel', room: 'aw', wall: true, w: 5, h: 2.6, ...onWall('aw', 'E', 20), ref: aw ? { id: 'channel', aw } : null });
+  if (aw) {
+    if (aw.worldcup) add({ kind: 'board', id: 'worldcup', room: 'aw', wall: true, w: 3.4, h: 2.4, ...onWall('aw', 'E', 15), ref: { id: 'worldcup', aw } });
+    if (aw.cities && aw.cities.length) add({ kind: 'board', id: 'cities', room: 'aw', wall: true, w: 3.4, h: 2.4, ...onWall('aw', 'E', 25), ref: { id: 'cities', aw } });
+    const vids = aw.videos || [];
+    const perWall = Math.ceil(vids.length / 2);
+    vids.forEach((v, i) => {
+      const side = i % 2 ? 'S' : 'N';
+      const c = spread(12.6, 26.6, Math.floor(i / 2), perWall);
+      add({ kind: 'screen', room: 'aw', ...onWall('aw', side, c), ref: v });
+    });
+    // 사실 판: 문(서쪽 벽 z 17.5~21.5) 양옆 조각에 고르게
+    const spots = [];
+    for (let z = 13.1; z <= 16.6; z += 1.75) spots.push(z);
+    for (let z = 22.4; z <= 27.0; z += 1.75) spots.push(z);
+    (aw.facts || []).slice(0, spots.length).forEach((f, i) => {
+      add({ kind: 'board', id: `fact${i}`, room: 'aw', wall: true, w: 1.5, h: 1.2, ...onWall('aw', 'W', spots[i]), ref: { id: `fact${i}`, fact: f } });
+    });
+  }
+  add({ kind: 'bench', room: 'aw', x: 19, z: 17, a: Math.PI, r: 0.7 });
+  add({ kind: 'bench', room: 'aw', x: 19, z: 23, a: 0, r: 0.7 });
+
+  // ── 로비: 서쪽 벽 제목 판 · 동쪽 벽 관 안내도(문 북쪽 조각), 남쪽 의자 ──
+  add({ kind: 'board', id: 'title', room: 'lobby', wall: true, w: 4.0, h: 2.4, ...onWall('lobby', 'W', 15) });
+  add({ kind: 'board', id: 'map', room: 'lobby', wall: true, w: 4.0, h: 2.4, ...onWall('lobby', 'E', 15), ref: { id: 'map' } });
+  add({ kind: 'bench', room: 'lobby', x: -4.8, z: 24.2, a: Math.PI / 2, r: 0.7 });
+  add({ kind: 'bench', room: 'lobby', x: 4.8, z: 24.2, a: -Math.PI / 2, r: 0.7 });
+
+  // ── 문 간판: 통로 가운데에 앞뒤로 — 그쪽에서 보면 건너편 관 이름 ──
+  for (const d of DOORS) {
+    const cx = (d.x0 + d.x1) / 2;
+    const cz = (d.z0 + d.z1) / 2;
+    const ns = d.x1 - d.x0 < d.z1 - d.z0; // 남북으로 긴 통로
+    for (const [side, other] of [[d.to, d.from], [d.from, d.to]]) {
+      const r = room(side);
+      const rc = r.shape === 'circle' ? { x: r.x, z: r.z } : { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 };
+      const a = ns ? (rc.z > cz ? 0 : Math.PI) : rc.x > cx ? Math.PI / 2 : -Math.PI / 2; // side 쪽을 봄
+      add({ kind: 'sign', room: side, x: cx + Math.sin(a) * 0.04, z: cz + Math.cos(a) * 0.04, a, text: ROOM_NAME[other] });
+    }
+  }
+
   OBST = out.filter((o) => o.r > 0).map((o) => ({ x: o.x, z: o.z, r: o.r }));
   return out;
 }

@@ -1,7 +1,7 @@
 // 같은 방에 있는 다른 관람객 — 받은 자리로 부드럽게 따라가고, 앉기 · 인사 · 박수를 보여 줌. 가까운 6명만 이름표.
 // 걷는 사람은 다음 신호(1.5초마다)가 올 때까지 바라보는 쪽으로 계속 걷는 것으로 어림(벽 · 전시물은 피해서)
 import * as THREE from 'three';
-import { avatarParts, COLORS, LANTERN } from './avatar.js';
+import { avatarParts, COLORS, LANTERN, GLOW, glassMaterial, armPose, armMatrix, newPose, SHOULDER_L, SHOULDER_R } from './avatar.js';
 import { dotTexture } from './gfx.js';
 import { move } from './plan.js';
 
@@ -11,7 +11,8 @@ const AHEAD = 1.7; // 마지막 신호 뒤로 이만큼(초)만 앞질러 그림
 const CAP = 64;
 const EMOTE_WORD = { 0: '인사', 2: '박수' };
 
-export function createWalkers(scene, labelsEl) {
+// seatTopAt(x, z): 그 자리 의자 · 방석 윗면 높이(없으면 0 — 바닥에 앉음)
+export function createWalkers(scene, labelsEl, seatTopAt = () => 0) {
   const parts = avatarParts();
   const mk = (geom, mat) => {
     const m = new THREE.InstancedMesh(geom, mat, CAP);
@@ -21,14 +22,23 @@ export function createWalkers(scene, labelsEl) {
     return m;
   };
   const body = mk(parts.body, new THREE.MeshLambertMaterial({ color: '#ffffff' }));
-  const head = mk(parts.head, new THREE.MeshLambertMaterial({ color: '#f7ece0' }));
+  const skinMat = new THREE.MeshLambertMaterial({ color: '#f7ece0' });
+  const head = mk(parts.head, skinMat);
+  const armL = mk(parts.armL, new THREE.MeshLambertMaterial({ color: '#ffffff' })); // 팔은 몸 색
+  const armR = mk(parts.armR, new THREE.MeshLambertMaterial({ color: '#ffffff' }));
+  const handL = mk(parts.handL, skinMat);
+  const handR = mk(parts.handR, skinMat);
+  const legsM = mk(parts.legs, new THREE.MeshLambertMaterial({ color: '#ffffff' })); // 앉았을 때만(아니면 크기 0)
+  const ZERO = new THREE.Matrix4().makeScale(0, 0, 0);
   const frame = mk(parts.frame, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const core = mk(parts.core, new THREE.MeshBasicMaterial({ color: '#ffd38a' }));
+  const core = mk(parts.core, new THREE.MeshBasicMaterial({ color: '#ffe6ee' }));
+  const glass = mk(parts.glass, glassMaterial()); // 응원봉 투명 병
+  glass.renderOrder = 2;
   const glowGeo = new THREE.BufferGeometry();
   const glowPos = new Float32Array(CAP * 3);
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
   glowGeo.setDrawRange(0, 0);
-  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ color: '#ffcf8a', map: dotTexture(64), size: 0.8, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+  const glow = new THREE.Points(glowGeo, new THREE.PointsMaterial({ color: GLOW, map: dotTexture(64), size: 0.8, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
   glow.frustumCulled = false;
   scene.add(glow);
 
@@ -44,6 +54,9 @@ export function createWalkers(scene, labelsEl) {
   // wid → {name, col, x, z, a, v, s, px, pz, pt(어림한 자리 · 신호 뒤 지난 초), cx, cz, ca(그리는 자리), ph, ek, et}
   const list = new Map();
   const tmp = new THREE.Object3D();
+  const pose = newPose();
+  const mA = new THREE.Matrix4();
+  const mB = new THREE.Matrix4();
   const c = new THREE.Color();
   const lp = new THREE.Vector3();
   const sp = new THREE.Vector3();
@@ -72,21 +85,36 @@ export function createWalkers(scene, labelsEl) {
       w.ca += da * k;
       const moving = gap > 0.06 || ahead;
       if (moving && !w.s) w.ph += dt * 8;
-      let y = w.s ? -0.32 : moving ? 0.045 * Math.abs(Math.sin(w.ph)) : 0;
-      let rz = moving && !w.s ? 0.05 * Math.sin(w.ph) : 0;
+      if (w.s && w.seatY == null) w.seatY = seatTopAt(w.cx, w.cz);
+      if (!w.s) w.seatY = null;
+      const y = w.s ? w.seatY - 0.02 : moving ? 0.045 * Math.abs(Math.sin(w.ph)) : 0;
+      const rz = moving && !w.s ? 0.05 * Math.sin(w.ph) : 0;
       const et = clock - w.et;
-      if (w.ek === 0 && et < 1.2) rz = Math.sin(et * 14) * 0.12;
-      if (w.ek === 2 && et < 1.2) y += Math.abs(Math.sin(et * 12)) * 0.08;
       tmp.position.set(w.cx, y, w.cz);
       tmp.rotation.set(0, w.ca, rz);
       tmp.scale.setScalar(1);
       tmp.updateMatrix();
       body.setMatrixAt(i, tmp.matrix);
       head.setMatrixAt(i, tmp.matrix);
-      frame.setMatrixAt(i, tmp.matrix);
-      core.setMatrixAt(i, tmp.matrix);
-      body.setColorAt(i, c.set(COLORS[w.col % COLORS.length]));
-      lp.copy(LANTERN).applyMatrix4(tmp.matrix);
+      legsM.setMatrixAt(i, w.s ? tmp.matrix : ZERO);
+      // 팔(박수 = 손뼉 · 인사 = 손 흔들기 — 내 몸과 같은 자세 계산), 응원봉은 오른손을 따라 옮겨 감
+      armPose(pose, w.ek, et, w.ph, moving && !w.s);
+      mB.multiplyMatrices(tmp.matrix, armMatrix(mA, SHOULDER_L, pose.qL));
+      armL.setMatrixAt(i, mB);
+      handL.setMatrixAt(i, mB);
+      mB.multiplyMatrices(tmp.matrix, armMatrix(mA, SHOULDER_R, pose.qR));
+      armR.setMatrixAt(i, mB);
+      handR.setMatrixAt(i, mB);
+      mB.multiplyMatrices(tmp.matrix, mA.makeTranslation(pose.stick.x, pose.stick.y, pose.stick.z));
+      frame.setMatrixAt(i, mB);
+      core.setMatrixAt(i, mB);
+      glass.setMatrixAt(i, mB);
+      c.set(COLORS[w.col % COLORS.length]);
+      body.setColorAt(i, c);
+      armL.setColorAt(i, c);
+      armR.setColorAt(i, c);
+      legsM.setColorAt(i, c);
+      lp.copy(LANTERN).applyMatrix4(mB);
       glowPos[i * 3] = lp.x;
       glowPos[i * 3 + 1] = lp.y;
       glowPos[i * 3 + 2] = lp.z;
@@ -97,11 +125,11 @@ export function createWalkers(scene, labelsEl) {
       }
       i++;
     }
-    for (const m of [body, head, frame, core]) {
+    for (const m of [body, head, armL, armR, handL, handR, legsM, frame, core, glass]) {
       m.count = i;
       m.instanceMatrix.needsUpdate = true;
     }
-    if (body.instanceColor) body.instanceColor.needsUpdate = true;
+    for (const m of [body, armL, armR, legsM]) if (m.instanceColor) m.instanceColor.needsUpdate = true;
     glowGeo.setDrawRange(0, i);
     glowGeo.getAttribute('position').needsUpdate = true;
 

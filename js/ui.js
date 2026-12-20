@@ -1,5 +1,7 @@
 // 화면 위 글과 버튼 — 들어오기 · 방 이름 · 함께 관람 수 · 조이스틱 · 행동 · 액자 보기 · 시향지 카드 · 1000일 홀 · 그림 창
 import { dateOf } from './days.js';
+import { ROOM_NAME } from './plan.js';
+import { fmtViews } from './boards.js';
 
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => Number(n).toLocaleString('ko-KR');
@@ -13,7 +15,7 @@ const SPEAKER = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="tr
   <path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.6 8.6 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>
   <path class="x" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
 
-export const ROOM_NAME = { lobby: '로비', hall: '1000일 홀', '2024': '2024 전시실', '2025': '2025 전시실', '2026': '2026 전시실' };
+export { ROOM_NAME };
 
 export function build() {
   document.body.insertAdjacentHTML(
@@ -39,6 +41,7 @@ export function build() {
         <p class="line"></p>
         <img class="photo" alt="" hidden>
         <p class="credit" hidden></p>
+        <div class="nav" hidden><button id="prevBtn" class="ghost dark" type="button">이전</button><span class="pos"></span><button id="nextBtn" class="ghost dark" type="button">다음</button></div>
         <div class="video" hidden></div>
         <div class="row">
           <button id="vidBtn" class="ghost dark" type="button" hidden>영상 보기</button>
@@ -168,6 +171,8 @@ function cardBase({ scent, when, title, line }) {
   $('#card .line').hidden = !line;
   $('#card .photo').hidden = true;
   $('#card .credit').hidden = true;
+  $('#card .nav').hidden = true;
+  $('#card .line').classList.remove('lines');
   $('#vidBtn').hidden = true;
   $('#card').hidden = false;
   $('#near').hidden = true;
@@ -184,8 +189,13 @@ export function showCard({ scene, era, day }) {
   $('#vidBtn').hidden = !scene.yt;
 }
 
-export function showPhoto(p) {
+// nav: 사진관에서 { i, n } — 이전 · 다음으로 넘겨 봄
+export function showPhoto(p, nav) {
   cardBase({ scent: '', when: p.caption || '', title: '', line: '' });
+  if (nav) {
+    $('#card .nav').hidden = false;
+    $('#card .nav .pos').textContent = `${nav.i + 1} / ${nav.n}`;
+  }
   $('#card h2').hidden = true;
   const img = $('#card .photo');
   img.src = p.src;
@@ -194,6 +204,18 @@ export function showPhoto(p) {
   const cr = $('#card .credit');
   cr.textContent = p.credit || '';
   cr.hidden = !p.credit;
+}
+
+// 안원잘부관 영상: 제목 · 날짜 · 조회수(받은 날 기준) + [영상 보기]
+export function showVideo(v, fetched) {
+  cardBase({ scent: '안원잘부', when: `${v.date} · 조회수 ${fmtViews(v.views)}회${fetched ? ` · ${fetched} 기준` : ''}`, title: v.title, line: '' });
+  $('#vidBtn').hidden = false;
+}
+
+// 글판: 제목 · 작은 글 · 줄마다 한 줄씩
+export function showBoard(bt) {
+  cardBase({ scent: '', when: bt.sub || '', title: bt.title, line: (bt.lines || []).join('\n') });
+  $('#card .line').classList.add('lines');
 }
 
 export function showBottle(era, titles) {

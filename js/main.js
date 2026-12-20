@@ -1,6 +1,6 @@
 // 시작 파일 — 들어오기 → 박물관을 마음대로 걷기 → 액자 보기 → 1000일 홀에서 불빛 → 그림
 import { dayAt, dateOf } from './days.js';
-import { SPAWN, move, roomAt, pickNear } from './plan.js';
+import { SPAWN, SEAT_TOP, move, roomAt, pickNear } from './plan.js';
 import { createMuseum } from './museum.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
@@ -11,12 +11,15 @@ import { makeShareImage } from './share.js';
 import * as ui from './ui.js';
 import { DEV, WS_URL, STATS_URL, FAST, Q } from './config.js';
 import * as C from './content.js';
-import { PHOTOS, MV_POSTERS } from './photos.js';
+import * as PH from './photos.js';
+import { boardText } from './boards.js';
 
 const N = Math.max(2, dayAt(Date.now())); // 들어올 때의 한국 날짜
 const isMobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
 const eraById = new Map(C.ERAS.map((e) => [e.id, e]));
-const ROOM_LOOK = { lobby: 'forest', hall: 'night', '2024': 'floral', '2025': 'rain', '2026': 'incense' };
+const ROOM_LOOK = { lobby: 'forest', hall: 'night', history: 'floral', album: 'bubbles', awards: 'incense', photo: 'forest', aw: 'sea' };
+// 안원잘부관 자료(없거나 못 읽으면 간판만)
+const AW = await import('./annwj.js').then((m) => m.AW).catch(() => null);
 
 let dev = localStorage.getItem('walk.dev');
 if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
@@ -29,15 +32,33 @@ if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
 ui.build();
 const $ = (s) => document.querySelector(s);
 const canvas = document.getElementById('scene');
-const museum = await createMuseum({ canvas, content: C, photos: PHOTOS, posters: MV_POSTERS, isMobile });
-const walkers = createWalkers(museum.scene, document.getElementById('labels'));
+const camDist = DEV && Q.get('camdist') ? Number(Q.get('camdist')) : undefined; // 미리보기: 가까이서 찍기
+const museum = await createMuseum({ canvas, content: C, photos: PH.PHOTOS, posters: PH.MV_POSTERS, atlases: PH.ATLASES || [], aw: AW, isMobile, camDist });
+// 사진관 사진(벽에 건 순서) — 카드에서 넘겨 보기
+const gallery = museum.slots.filter((s) => s.kind === 'photo' && s.room === 'photo').map((s) => s.ref);
+let galleryAt = -1;
+// 그 자리 의자 · 방석 윗면(0.7m 안에 없으면 바닥)
+const seatTopAt = (x, z) => {
+  let best = 0;
+  let bd = 0.7;
+  for (const s of museum.slots) {
+    if (s.kind !== 'bench' && s.kind !== 'cushion') continue;
+    const d = Math.hypot(s.x - x, s.z - z);
+    if (d < bd) {
+      bd = d;
+      best = SEAT_TOP[s.kind];
+    }
+  }
+  return best;
+};
+const walkers = createWalkers(museum.scene, document.getElementById('labels'), seatTopAt);
 const controls = createControls(canvas, $('#joy'), $('#joy .knob'));
 const sound = createSound();
 if (DEV && Q.get('mute') === '1') sound.setOn(false); // 시험: 어떤 브라우저든 소리 없이
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
-const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, moving: false, sitting: false, emote: null };
+const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, moving: false, sitting: false, seatY: 0, emote: null };
 let yaw = SPAWN.a;
 let pitch = 0.18;
 let room = 'lobby';
@@ -97,6 +118,7 @@ function emote(k) {
       me.a = best.a;
       yaw = best.a;
     }
+    me.seatY = best ? SEAT_TOP[best.kind] : 0; // 의자 · 방석 위(없으면 바닥)
     me.sitting = true;
     ui.setSitting(true);
     sent.t = 0;
@@ -128,13 +150,23 @@ function standUp() {
 const findNear = () => pickNear(museum.slots, { x: me.x, z: me.z, a: yaw }); // 화면이 보는 쪽 기준
 const nearLabel = (s) => {
   if (s.kind === 'photo') return s.ref.caption || '사진';
+  if (s.kind === 'screen') return s.ref.title;
+  if (s.kind === 'board') return boardText(s.ref).title;
   if (s.kind === 'bottle') return s.ref.scent || s.ref.album;
   return s.ref.title;
 };
 
+function showGallery(i) {
+  galleryAt = (i + gallery.length) % gallery.length;
+  ui.showPhoto(gallery[galleryAt], { i: galleryAt, n: gallery.length });
+}
 function openSlot(s) {
   cardSlot = s;
-  if (s.kind === 'photo') ui.showPhoto(s.ref);
+  galleryAt = -1;
+  if (s.kind === 'photo' && s.room === 'photo' && gallery.length) showGallery(gallery.indexOf(s.ref));
+  else if (s.kind === 'photo') ui.showPhoto(s.ref);
+  else if (s.kind === 'screen') ui.showVideo(s.ref, AW && AW.fetched);
+  else if (s.kind === 'board') ui.showBoard(boardText(s.ref));
   else if (s.kind === 'bottle') {
     const titles = C.SCENES.filter((x) => x.era === s.ref.id).map((x) => x.title);
     ui.showBottle(s.ref, titles);
@@ -253,9 +285,12 @@ function begin() {
 // ── 버튼 ─────────────────────────────────────────────────────
 $('#near').addEventListener('click', () => nearSlot && openSlot(nearSlot));
 $('#goBtn').addEventListener('click', closeCard);
+$('#prevBtn').addEventListener('click', () => galleryAt >= 0 && showGallery(galleryAt - 1));
+$('#nextBtn').addEventListener('click', () => galleryAt >= 0 && showGallery(galleryAt + 1));
 $('#vidBtn').addEventListener('click', () => {
-  if (!cardSlot || !cardSlot.ref || !cardSlot.ref.yt) return;
-  openVideo(ui.videoBox(), cardSlot.ref.yt);
+  const id = cardSlot && cardSlot.ref && (cardSlot.kind === 'screen' ? cardSlot.ref.id : cardSlot.ref.yt);
+  if (!id) return;
+  openVideo(ui.videoBox(), id);
   sound.duck(true);
   $('#vidBtn').hidden = true;
 });
@@ -284,16 +319,19 @@ document.addEventListener('visibilitychange', () => {
 const SHOTS = {
   lobby: { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, p: 0.16 },
   hall: { x: 0, z: 6.6, a: Math.PI, p: -0.12 },
-  '2024': { x: -13.6, z: 0.5, a: -Math.PI / 2, p: 0.12 },
-  '2025': { x: 0.5, z: -13.6, a: Math.PI, p: 0.12 },
-  '2026': { x: 13.6, z: 0.5, a: Math.PI / 2, p: 0.12 },
+  history: { x: -13.6, z: 0.5, a: -Math.PI / 2, p: 0.12 },
+  album: { x: 0.5, z: -13.6, a: Math.PI, p: 0.12 },
+  awards: { x: 13.6, z: 0.5, a: Math.PI / 2, p: 0.12 },
+  photo: { x: -10.6, z: 19.5, a: -Math.PI / 2, p: 0.1 },
+  aw: { x: 10.6, z: 19.5, a: Math.PI / 2, p: 0.1 },
   og: { x: 18.4, z: 0.9, a: Math.PI / 2 + 0.12, p: 0.02 }, // 링크 미리보기: 2026 방 안쪽에서 트로피 줄을 봄
 };
 const shot = DEV && Q.get('shot') && SHOTS[Q.get('shot')];
 if (shot) {
   document.getElementById('entry').hidden = true;
   Object.assign(me, { x: shot.x, z: shot.z, a: shot.a });
-  yaw = shot.a;
+  yaw = shot.yaw ?? shot.a;
+  if (Q.get('yaw')) yaw = shot.a + Number(Q.get('yaw')); // 미리보기: 옆 · 앞에서 보기
   pitch = shot.p;
   phase = 'shot';
 } else {
@@ -373,7 +411,7 @@ function loop(now) {
   const look = ROOM_LOOK[room] || 'forest';
   if (look !== lastLook || frames % 60 === 0) {
     lastLook = look;
-    sound.setScene({ look, night: room === 'hall' || room === '2026' ? 1 : 0.35, walking: me.moving });
+    sound.setScene({ look, night: room === 'hall' || room === 'awards' ? 1 : 0.35, walking: me.moving });
   }
   frames++;
 }
@@ -394,7 +432,7 @@ if (DEV) {
     cardOpen: () => ui.cardOpen(),
     cardTitle: () => document.querySelector('#card h2').textContent,
     near: () => (nearSlot ? nearLabel(nearSlot) : null),
-    slots: () => museum.slots.map((s) => ({ kind: s.kind, room: s.room, x: s.x, z: s.z, a: s.a, title: s.ref && (s.ref.title || s.ref.caption || s.ref.scent) })),
+    slots: () => museum.slots.map((s) => ({ kind: s.kind, room: s.room, x: s.x, z: s.z, a: s.a, row: s.row, id: s.id, title: s.kind === 'board' && s.ref ? boardText(s.ref).title : s.ref && (s.ref.title || s.ref.caption || s.ref.scent) })),
     tp: (x, z, a) => {
       me.x = x;
       me.z = z;
@@ -409,6 +447,11 @@ if (DEV) {
     },
     frames: () => frames,
     emoting: () => museum.emoting(),
+    hands: () => museum.hands(),
+    seat: () => ({ y: museum.meY(), top: me.sitting ? me.seatY : 0, legs: museum.legs() }),
+    turn: (d) => {
+      yaw += d; // 미리보기: 카메라만 돌려 앞모습 보기
+    },
     credits: () => museum.credits(),
     photosReady: () => museum.photosReady(),
   };
