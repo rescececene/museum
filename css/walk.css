@@ -61,7 +61,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #emotes { position: fixed; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; flex-direction: column; gap: 8px; }
 #emotes button { width: 74px; height: 40px; font-size: 14px; font-weight: 600; border-radius: 8px; background: rgba(12, 16, 34, 0.5);
   color: #f4e8d2; border: 1px solid rgba(244, 232, 210, 0.35); }
-#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 150px);
+#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 170px);
   max-width: calc(100vw - 40px); overflow: hidden; text-overflow: ellipsis; }
 #card .photo { display: block; width: 100%; max-height: 46vh; object-fit: contain; margin-top: 8px; border-radius: 2px; background: #eee8dc;
   -webkit-touch-callout: default; }
@@ -97,10 +97,10 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #summit h2 { margin: 0; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 30px; letter-spacing: -0.5px; }
 #summit .today, #summit .count { margin: 6px 0 0; font-size: 14px; line-height: 1.5; opacity: 0.9; word-break: keep-all; }
 /* 1000일 홀: 버튼은 조이스틱 · 행동 버튼 위쪽 가운데 */
-#summit .foot { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 150px); padding: 0 16px; text-align: center;
+#summit .foot { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 170px); padding: 0 16px; text-align: center;
   pointer-events: none; text-shadow: 0 1px 10px rgba(6, 8, 20, 0.8); }
 #summit .foot .btns, #summit .foot .btns * { pointer-events: auto; }
-body.inhall #near { bottom: calc(env(safe-area-inset-bottom) + 290px); }
+body.inhall #near { bottom: calc(env(safe-area-inset-bottom) + 310px); }
 #summit .result { margin: 0 0 14px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 22px; line-height: 1.35; word-break: keep-all; }
 #summit .msg { margin: 0 0 12px; font-size: 14px; line-height: 1.5; color: #ffd9b0; word-break: keep-all; }
 #summit .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
