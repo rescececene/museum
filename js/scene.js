@@ -182,7 +182,10 @@ export async function loadSpace(id, scene) {
   }
   if (!baked) buildFallback(id, group);
   group.userData.baked = baked;
-  if (id === 'garden') addGardenExtras(group);
+  if (id === 'garden') {
+    addGardenExtras(group);
+    for (const d of P.DOORS) if (d.closed && (d.a === 'garden' || d.b === 'garden')) addClosedDoor(group, d);
+  }
   if (id === 'wall') addWallExtras(group);
   if (id === 'story' && group.userData.baked) addStoryExtras(group);
   loaded.set(id, group);
@@ -464,6 +467,88 @@ function addGardenExtras(group) {
     { const R0 = P.REST || { x: 5, z: -4, r: 3.6 }; group.add(sparkles({ n: 220, x0: R0.x - R0.r, x1: R0.x + R0.r, y0: 0.6, y1: 7.5, z0: R0.z - R0.r, z1: R0.z + R0.r, size: 1.6, color: [1.0, 0.95, 0.85], power: 0.55, drift: 0.45, seed: 3, lean: [SUN_TO.x / SUN_TO.y, SUN_TO.z / SUN_TO.y] })); }
     for (const m of group.userData.lmMats || []) breathe(m);
   }
+}
+
+// 닫힌 문(공사 중): 정원 쪽 벽 면 바로 앞 연회색 임시 가림벽 + 차분한 글씨 + 낮은 차단 줄(봉 둘 + 끈).
+// 굽지 않은 움직이는 메시(MeshStandard) — 낮 · 밤 분위기 빛(moodLights)을 그대로 받음
+function addClosedDoor(group, d) {
+  const g = new THREE.Group();
+  g.name = `closed:${d.b}`;
+  const night = !!group.userData.night; // 밤엔 크림 글씨가 은은히 빛나 읽히게
+  // 문이 정원의 어느 벽에 있는지(서 · 동 · 남 · 북) → 판 자리 · 방향
+  const gs = P.SPACES.find((q) => q.id === 'garden');
+  const T = P.WALL_T / 2;
+  let pos, rotY, span;
+  if (d.x0 < gs.x0 && gs.x0 < d.x1) { pos = [gs.x0 + T + 0.05, 0, (d.z0 + d.z1) / 2]; rotY = Math.PI / 2; span = d.z1 - d.z0; }
+  else if (d.x0 < gs.x1 && gs.x1 < d.x1) { pos = [gs.x1 - T - 0.05, 0, (d.z0 + d.z1) / 2]; rotY = -Math.PI / 2; span = d.z1 - d.z0; }
+  else if (d.z0 < gs.z1 && gs.z1 < d.z1) { pos = [(d.x0 + d.x1) / 2, 0, gs.z1 - T - 0.05]; rotY = Math.PI; span = d.x1 - d.x0; }
+  else { pos = [(d.x0 + d.x1) / 2, 0, gs.z0 + T + 0.05]; rotY = 0; span = d.x1 - d.x0; }
+  g.position.set(...pos);
+  g.rotation.y = rotY; // 로컬 +z = 정원 쪽(앞)
+  const W = span + 0.2;
+  const H = d.h + 0.1;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(W, H, 0.06), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.6, 0.585, 0.56), roughness: 0.92 }));
+  board.position.set(0, H / 2, 0);
+  g.add(board);
+  // 아래 굽도리(짙은 회색 띠) — 임시 벽 느낌
+  const base = new THREE.Mesh(new THREE.BoxGeometry(W, 0.12, 0.07), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.12, 0.115, 0.11), roughness: 0.8 }));
+  base.position.set(0, 0.06, 0.005);
+  g.add(base);
+  // 글씨(판 없이 가림벽 위에 바로) — 고운바탕, 짙은 회색 + 크림 가는 줄
+  const cv = document.createElement('canvas');
+  cv.width = 1024;
+  cv.height = 512;
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const draw = () => {
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, cv.width, cv.height);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.fillStyle = night ? '#efe4d0' : '#34302c';
+    c.font = "700 150px 'Gowun Batang', 'Walk Sans', serif";
+    c.fillText('공사 중', 512, 205);
+    c.fillStyle = '#f3ead8';
+    c.fillRect(392, 312, 240, 3);
+    c.fillStyle = night ? '#d9cdb8' : '#4a4540';
+    c.font = "400 46px 'Gowun Batang', 'Walk Sans', serif";
+    c.fillText('안원잘부 라운지를 준비하고 있어요', 512, 380);
+    tex.needsUpdate = true;
+  };
+  draw();
+  if (typeof document !== 'undefined' && document.fonts) {
+    Promise.all([document.fonts.load("700 150px 'Gowun Batang'"), document.fonts.load("400 46px 'Gowun Batang'")]).then(draw, () => {});
+  }
+  const tw = Math.min(W - 0.3, 3.4);
+  const tm = new THREE.MeshStandardMaterial({ map: tex, transparent: true, roughness: 0.95, depthWrite: false });
+  if (night) {
+    tm.emissive = new THREE.Color(1, 1, 1);
+    tm.emissiveMap = tex;
+    tm.emissiveIntensity = 0.32;
+  }
+  const text = new THREE.Mesh(new THREE.PlaneGeometry(tw, tw / 2), tm);
+  text.position.set(0, Math.min(H - 0.5, 2.15), 0.032);
+  g.add(text);
+  // 차단 줄: 봉 둘 + 살짝 처진 끈(가림벽 앞 0.55m)
+  const metal = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.08, 0.075, 0.07), roughness: 0.45, metalness: 0.6 });
+  const halfS = Math.min(span / 2 - 0.25, 1.7);
+  const posts = [-halfS, halfS];
+  for (const x of posts) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.92, 16), metal);
+    post.position.set(x, 0.46 + 0.02, 0.55);
+    g.add(post);
+    const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.03, 24), metal);
+    foot.position.set(x, 0.015, 0.55);
+    g.add(foot);
+    const cap = new THREE.Mesh(new THREE.SphereGeometry(0.04, 16, 10), metal);
+    cap.position.set(x, 0.95, 0.55);
+    g.add(cap);
+  }
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(posts[0], 0.9, 0.55), new THREE.Vector3(0, 0.66, 0.55), new THREE.Vector3(posts[1], 0.9, 0.55));
+  const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.013, 8, false), new THREE.MeshStandardMaterial({ color: new THREE.Color(0.86, 0.8, 0.7), roughness: 0.85 }));
+  g.add(rope);
+  group.add(g);
 }
 
 // 햇살 무늬가 아주 살짝 숨쉬듯: 밝은 곳(햇살)만 ±6% 천천히, 자리마다 조금씩 다르게
