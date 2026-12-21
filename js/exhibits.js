@@ -1252,6 +1252,12 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const CELL_D = 0.36; // 칸 깊이
   if (cw) {
     const s = cw.slot;
+    // 빈 칸은 희미하게: 상 · 1위가 있는 칸 번호(row*cols+col)를 공간 쪽에 알림 — 빛의 벽이 나중에 불려도 scene 이 기억해 둠
+    try {
+      if (SC && SC.setCellFill) SC.setCellFill(cw.cells.filter((c) => c.item).map((c) => c.row * s.cols + c.col));
+    } catch (e) {
+      console.warn('[exhibits] 빈 칸 어둡게 못 함', e);
+    }
     const g2 = s.gap / 2;
     // 칸 틀 · 칸 뒤 빛 면은 공간 쪽(구운 판, 같은 자리 · 같은 깊이 0.36m)이 그림 — 여기서 또 그리면 겹쳐서 톱니처럼 깨짐.
     // 전시물은 칸 안의 것만: 트로피(+ 뒤의 작은 따뜻한 빛) · 1위 판 · 선반 앞 이름 글씨. 빈 칸은 아무것도 없이.
@@ -1641,7 +1647,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     if (!glassG.getAttribute('color')) {
       const n = glassG.getAttribute('position').count;
       const arr = new Float32Array(n * 3).fill(1);
-      const tc = C('#ffbfd3');
+      const tc = C('#fbe6ee'); // 공식 응원봉 돔: 하얀 우윳빛에 분홍 기운
       for (let i = 0; i < n; i++) {
         arr[i * 3] = tc.r;
         arr[i * 3 + 1] = tc.g;
@@ -1649,7 +1655,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       }
       glassG.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     }
-    stick.glass = addTo('room1000', new THREE.Mesh(glassG, glassMat('room1000', 1, 0.3)));
+    stick.glass = addTo('room1000', new THREE.Mesh(glassG, glassMat('room1000', 1, 0.42)));
     stick.glass.renderOrder = 4;
     // 둘레 빛(카메라를 봄) · 받침 위 빛 고임
     const lp = place(new THREE.BufferGeometry().setFromPoints([AV.LANTERN || new THREE.Vector3(0.3, 0.68, 0.1)]));

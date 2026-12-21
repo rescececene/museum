@@ -1,5 +1,5 @@
 // 관람객 — '사유의 방' 사진 속 사람처럼 차분한 그림자 사람(키 1.65m, 짙은 무광, 빛 쪽 가장자리만 살짝 밝음).
-// 오른손에 빛나는 리센느 공식 응원봉 V2(맑은 향수병 몸통 · 분홍 꽃 뚜껑 · 흰 손잡이)를 가슴 앞에 듦.
+// 오른손에 빛나는 리센느 공식 응원봉(공식 사진 '꽃처럼 피어난 리센느의 새 응원봉'): 우윳빛 골진 양파 돔 · 장밋빛 겹꽃 · 흰 띠 · 긴 흰 손잡이.
 // 팔은 어깨, 다리는 엉덩이에서 돌아감: 걸을 때 앞뒤로, 박수 = 두 손을 가슴 앞에서 맞부딪침, 인사 = 왼손을 머리 위로 들어 흔듦.
 // 앉기: 윗몸이 내려와 몸통 아래끝이 앉는 면에 닿고, 다리는 접힘(의자 · 계단 · 소파) 또는 앞으로 폄(바닥).
 // 나(Group)와 다른 사람(InstancedMesh)이 같은 모양 · 같은 자세 계산(poseParts)을 씀.
@@ -20,9 +20,10 @@ const HIP_L = V(0.09, 0.9, 0);
 const ELBOW_R = V(-0.215, 1.1, -0.01);
 const HAND_R = V(-0.2, 0.97, 0.24); // 오른손 = 응원봉 손잡이(아래팔을 앞으로 들어 가슴 앞에)
 const HAND_L = V(0.235, 0.8, 0.03); // 왼손 = 옆에 내림
-const BOTTLE_Y = HAND_R.y + 0.07; // 병 몸통 아래끝
-const BOTTLE_H = 0.13;
-export const LANTERN = V(HAND_R.x, BOTTLE_Y + 0.055, HAND_R.z); // 빛나는 가운데(병 속)
+// 응원봉 높이(손 = 0 기준, m): 손잡이 아래끝 −0.125 · 손잡이 위 0.065 · 띠 위 0.083 · 돔 위 0.178 · 목 위 0.188 · 꽃 위 약 0.21(전체 약 0.33m)
+// 비율은 공식 사진을 재서: 꽃 폭 0.14 · 돔 높이 0.26 · 돔 폭 0.23 · 띠 0.05 · 손잡이 0.54(전체 높이 대비)
+const SY = { hb: -0.125, ht: 0.065, ct: 0.083, dt: 0.178, nt: 0.188 };
+export const LANTERN = V(HAND_R.x, HAND_R.y + 0.12, HAND_R.z); // 빛나는 가운데(돔 속)
 export const GLOW = '#ffb6cb'; // 응원봉 빛(분홍)
 
 // 두 점 사이를 잇는 매끈한 관(팔 · 다리): 굵기가 radii(0→1 구간 [t, r])를 따라 바뀌고 두 끝은 둥긂
@@ -66,44 +67,70 @@ function limb(a, b, r) {
   return g.translate(m.x, m.y, m.z);
 }
 
-// 병 몸통: 아래가 넓고 위가 좁은 종 모양 + 아래쪽 세로 골(꽃잎 치마처럼)
-function bottleGeometry() {
-  const R = 0.5;
+const at = (g, dy) => g.translate(HAND_R.x, HAND_R.y + dy, HAND_R.z);
+const smooth01 = (a, b, x) => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+
+// 돔(공식 사진을 재서): 아래는 넓은 왕관(둥근 물결 판 12개, 띠보다 확실히 넓음) · 어깨에서 안으로 꺾여
+// 위는 좁아지는 우윳빛 종(가는 골) · 꼭대기에 작은 투명 목
+function domeGeometry() {
   const prof = [
-    [0.034, 0], [0.07, 0.012], [0.086, 0.045], [0.082, 0.085], [0.066, 0.118],
-    [0.044, 0.15], [0.03, 0.172], [0.026, 0.186], [0.0, 0.19],
-  ].map(([r, y]) => new THREE.Vector2(r * R, (y * BOTTLE_H) / 0.19));
-  const g = new THREE.LatheGeometry(prof, 24);
+    [0.0355, 0], [0.0392, 0.005], [0.0405, 0.014], [0.0402, 0.024], [0.0385, 0.029], [0.034, 0.033], [0.029, 0.039],
+    [0.024, 0.047], [0.0205, 0.055], [0.0168, 0.064], [0.0138, 0.073], [0.0115, 0.082], [0.0098, 0.089], [0.0088, 0.094],
+    [0.0082, 0.097], [0.0082, 0.105], [0.0, 0.105],
+  ].map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 72);
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    if (Math.hypot(x, z) < 1e-6) continue;
-    const depth = 0.14 * Math.max(0, 1 - y / (BOTTLE_H * 0.74));
-    const k = 1 + depth * (Math.abs(Math.cos(Math.atan2(z, x) * 4)) - 0.5);
+    if (Math.hypot(x, z) < 1e-6 || y > 0.093) continue; // 목 · 꼭대기는 매끈
+    const th = Math.atan2(z, x);
+    const low = 0.11 * smooth01(0.031, 0.024, y); // 아래 왕관: 둥근 물결 판 12
+    const fine = 0.03 * smooth01(0.093, 0.08, y) * smooth01(0.026, 0.034, y); // 위 종: 가는 골 24
+    const k = 1 + low * (Math.abs(Math.cos(th * 6)) - 0.5) + fine * (Math.abs(Math.cos(th * 12)) - 0.5);
     pos.setX(i, x * k);
     pos.setZ(i, z * k);
   }
   g.computeVertexNormals();
-  return g.translate(HAND_R.x, BOTTLE_Y, HAND_R.z);
+  return at(g, SY.ct);
 }
 
-function flowerCap() {
-  const top = BOTTLE_Y + BOTTLE_H - 0.004;
+// 꽃: 진한 장밋빛 겹꽃잎(각진 결정 면) — 바깥 여섯 · 안 여섯 · 가운데
+function flowerParts() {
   const parts = [];
-  for (let k = 0; k < 5; k++) {
-    const p = new THREE.SphereGeometry(0.014, 8, 6)
-      .scale(1, 1.35, 0.5)
-      .translate(0, 0.019, 0)
-      .rotateX(0.62)
-      .translate(0, 0, 0.005)
-      .rotateY((k / 5) * Math.PI * 2)
-      .translate(HAND_R.x, top, HAND_R.z);
-    parts.push(paint(p, '#e8497a'));
-  }
-  parts.push(paint(new THREE.SphereGeometry(0.009, 8, 6).translate(HAND_R.x, top + 0.008, HAND_R.z), '#f58aa8'));
+  const petal = (sx, sy, sz, tilt, turn, y, color) => {
+    const g = new THREE.OctahedronGeometry(1, 0).scale(sx, sy, sz).translate(0, sy * 0.85, 0).rotateX(tilt).translate(0, 0, 0.004).rotateY(turn);
+    g.computeVertexNormals(); // 면마다 따로(각진 결정)
+    parts.push(paint(at(g, y), color));
+  };
+  for (let k = 0; k < 6; k++) petal(0.0105, 0.0115, 0.005, 1.05, (k * Math.PI) / 3, SY.nt + 0.002, '#c81d45'); // 바깥: 둥글고 옆으로 벌어짐
+  for (let k = 0; k < 6; k++) petal(0.008, 0.01, 0.0045, 0.6, (k * Math.PI) / 3 + Math.PI / 6, SY.nt + 0.004, '#e8325f');
+  const c = new THREE.OctahedronGeometry(0.0062, 0);
+  c.computeVertexNormals();
+  parts.push(paint(at(c, SY.nt + 0.011), '#ff7d9c'));
   return parts;
+}
+
+// 손잡이: 길고 아래로 살짝 가늘어지는 흰 · 연회색 무광, 위쪽 앞면에 작은 네 갈래 별 / 흰 띠(돔 아래)
+function handleParts() {
+  const prof = [[0, SY.hb], [0.015, SY.hb + 0.0005], [0.0175, SY.hb + 0.004], [0.0182, SY.hb + 0.015], [0.0215, 0.03], [0.0225, 0.06], [0.0228, SY.ht], [0, SY.ht]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const handle = at(new THREE.LatheGeometry(prof, 28), 0);
+  const star = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 ? 0.0021 : 0.0075;
+    const t = (i * Math.PI) / 4 + Math.PI / 2;
+    if (i) star.lineTo(Math.cos(t) * r, Math.sin(t) * r);
+    else star.moveTo(Math.cos(t) * r, Math.sin(t) * r);
+  }
+  const starG = at(new THREE.ShapeGeometry(star).translate(0, 0, 0.0226), 0.044);
+  const band = at(new THREE.CylinderGeometry(0.0285, 0.0285, SY.ct - SY.ht, 32), (SY.ht + SY.ct) / 2);
+  const lip = at(new THREE.CylinderGeometry(0.0293, 0.0293, 0.0025, 32), SY.ct - 0.0012);
+  return [paint(handle, '#e8e5e2'), paint(starG, '#bab3ad'), paint(band, '#f7f5f3'), paint(lip, '#ffffff')];
 }
 
 // 몸통: 캡슐을 어깨는 넓고 허리는 조금 좁게, 앞뒤는 얇게
@@ -156,14 +183,10 @@ export function avatarParts() {
     tube(V(0.09 * k, 0.075, 0.02), V(0.12 * k, 0.06, 0.82), LEG),
     limb(V(0.12 * k, 0.06, 0.84), V(0.12 * k, 0.17, 0.87), 0.04),
   ]));
-  // 응원봉의 불투명한 부분(손잡이 · 이음새 고리 · 꽃 뚜껑)
-  const frame = merge([
-    paint(new THREE.CylinderGeometry(0.012, 0.014, 0.14, 10).translate(HAND_R.x, HAND_R.y, HAND_R.z), '#f4f0ea'),
-    paint(new THREE.CylinderGeometry(0.02, 0.017, 0.016, 12).translate(HAND_R.x, BOTTLE_Y - 0.002, HAND_R.z), '#ffffff'),
-    ...flowerCap(),
-  ]);
-  const glass = bottleGeometry();
-  const core = new THREE.SphereGeometry(0.026, 10, 8).scale(1, 1.15, 1).translate(LANTERN.x, LANTERN.y, LANTERN.z);
+  // 응원봉의 불투명한 부분(손잡이 · 별 · 흰 띠 · 꽃) — 돔은 따로 반투명
+  const frame = merge([...handleParts(), ...flowerParts()]);
+  const glass = domeGeometry();
+  const core = new THREE.SphereGeometry(0.026, 12, 10).scale(1, 0.85, 1).translate(LANTERN.x, LANTERN.y, LANTERN.z);
   return { upper, upperLong, armL, armR, legL, legR, legsSit, legsFloor, frame, glass, core };
 }
 
@@ -234,8 +257,9 @@ export const floorGlowGeometry = () => new THREE.PlaneGeometry(1.8, 1.8).rotateX
 
 // 투명한 병 재질 — 속 빛이 비쳐 밝은 유리로 보이게
 export function glassMaterial() {
+  // 돔: 하얀 우윳빛 반투명(살짝 분홍), 켜면 안에서 분홍빛이 은은히 — 골 결이 조금 반짝
   return new THREE.MeshPhongMaterial({
-    color: '#fbf3f6', transparent: true, opacity: 0.5, shininess: 120, specular: '#ffffff', emissive: '#c79aae', depthWrite: false,
+    color: '#fffafb', transparent: true, opacity: 0.88, shininess: 60, specular: '#ffffff', emissive: '#f1d3dc', depthWrite: false,
   });
 }
 

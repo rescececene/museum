@@ -593,7 +593,7 @@ const SHOTS = {
   story: { x: -17.5, z: -21, a: Math.PI + 0.75 }, // 첫 줄에서 서쪽 사진 묶음 벽 쪽
   wall: { x: 23.5, z: 0.5, a: Math.PI / 2 },
   room1000: { x: 0, z: 18.6, a: 0 },
-  lounge: { x: -19.6, z: 9, a: -Math.PI / 2 },
+  lounge: { x: -10.5, z: 9, a: -Math.PI / 2 }, // 쉼터는 공사 중 — 정원에서 닫힌 문을 봄
 };
 const shot = DEV && Q.get('shot') && SHOTS[Q.get('shot')];
 let camSnap = true; // 다음 프레임은 카메라를 바로 그 자리로
