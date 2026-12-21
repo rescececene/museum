@@ -1252,48 +1252,9 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const CELL_D = 0.36; // 칸 깊이
   if (cw) {
     const s = cw.slot;
-    const frame = new Geo();
-    const glow = new Geo();
-    const totalW = s.cols * s.cell;
     const g2 = s.gap / 2;
-    const front = lin('#2a2d36');
-    const lit = lin('#a9b0c2');
-    const litDim = lin('#7c8396');
-    for (let k = 0; k <= s.rows; k++) {
-      const y = s.y0 + s.cell * k;
-      frame.wallBox(s, -totalW / 2 - g2, totalW / 2 + g2, y - g2, y + g2, WALL_N, WALL_N + CELL_D, { front, top: lit, bottom: litDim, left: front, right: front });
-    }
-    for (let k = 0; k <= s.cols; k++) {
-      const u = -totalW / 2 + s.cell * k;
-      frame.wallBox(s, u - g2, u + g2, s.y0 + g2, s.y0 + s.rows * s.cell - g2, WALL_N, WALL_N + CELL_D, { front, top: front, bottom: front, left: lit, right: lit });
-    }
-    const warm = lin('#fbf5ec'); // 상 칸: 아주 살짝 따뜻하게
-    const winC = lin('#eef1ff');
-    const cool = lin('#e3e8ff');
-    for (const c of cw.cells) {
-      const u = (c.x - s.x) * rx(s.a) + (c.z - s.z) * rz(s.a);
-      glow.wallQuad(s, u, c.y, c.size, c.size, WALL_N + 0.012, [0, 0, 1, 1], !c.item ? cool : c.item.type === 'award' ? warm : winC);
-    }
-    addTo('wall', new THREE.Mesh(frame.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
-    // 칸 빛: 10초에 한 번 아래에서 위로 천천히 밝아졌다 어두워지는 물결(±4%) — 밝기는 1 이상(블룸에 번짐)
-    const glowMat = new THREE.ShaderMaterial({
-      uniforms: { uMap: { value: glowTex }, uTime: TIME, uBase: { value: 1.08 }, uY0: { value: s.y0 }, uH: { value: s.rows * s.cell } },
-      vertexColors: true,
-      vertexShader: /* glsl */ `
-        varying vec2 vUv; varying vec3 vC; varying float vY;
-        void main() { vUv = uv; vC = color; vec4 w = modelMatrix * vec4(position, 1.0); vY = w.y; gl_Position = projectionMatrix * viewMatrix * w; }`,
-      fragmentShader: /* glsl */ `
-        uniform sampler2D uMap; uniform float uTime; uniform float uBase; uniform float uY0; uniform float uH;
-        varying vec2 vUv; varying vec3 vC; varying float vY;
-        void main() {
-          float g = texture2D(uMap, vUv).r;
-          float y = (vY - uY0) / uH;
-          float wave = 0.5 + 0.5 * sin(uTime * 0.6283 - y * 4.4);
-          gl_FragColor = vec4(vC * g * uBase * (0.95 + 0.09 * wave), 1.0);
-          #include <colorspace_fragment>
-        }`,
-    });
-    addTo('wall', new THREE.Mesh(glow.build(), glowMat));
+    // 칸 틀 · 칸 뒤 빛 면은 공간 쪽(구운 판, 같은 자리 · 같은 깊이 0.36m)이 그림 — 여기서 또 그리면 겹쳐서 톱니처럼 깨짐.
+    // 전시물은 칸 안의 것만: 트로피(+ 뒤의 작은 따뜻한 빛) · 1위 판 · 선반 앞 이름 글씨. 빈 칸은 아무것도 없이.
 
     // 상: 작은 금빛 트로피(검은 받침 + 대 + 잔) — 칸마다 같은 모양(한 번에 그림)
     const awards = cw.cells.filter((c) => c.item && c.item.type === 'award');
@@ -1332,7 +1293,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       const m4 = new THREE.Matrix4();
       const sc = new THREE.Matrix4();
       awards.forEach((c, i) => {
-        const shelf = c.y - s.cell / 2 + g2;
+        const shelf = c.y - s.cell / 2 + g2 + 0.002;
         const [x, y, z] = at(c, 0, shelf, WALL_N + CELL_D * 0.42);
         m4.makeRotationY(c.a).setPosition(x, y, z);
         sc.makeScale(1.25, 1.25, 1.25);
@@ -1342,6 +1303,43 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       tro.computeBoundingSphere();
       groups.wall.add(tro);
       own(tro.material);
+      // 트로피 뒤 작은 따뜻한 빛(벽감 안을 은은히) — 블룸 문턱 아래, 아래에서 위로 아주 천천히 숨쉬는 물결(±2%)
+      const tp = new Float32Array(awards.length * 3);
+      const ty = new Float32Array(awards.length);
+      awards.forEach((c, i) => {
+        const shelf = c.y - s.cell / 2 + g2;
+        tp.set(at(c, 0, shelf + 0.26, WALL_N + 0.06), i * 3);
+        ty[i] = (c.y - s.y0) / (s.rows * s.cell);
+      });
+      const tg = new THREE.BufferGeometry();
+      tg.setAttribute('position', new THREE.BufferAttribute(tp, 3));
+      tg.setAttribute('aY', new THREE.BufferAttribute(ty, 1));
+      const tmat = new THREE.ShaderMaterial({
+        uniforms: { uTime: TIME, uFocal: FOCAL, uSize: { value: 0.78 }, uTex: { value: dotTex }, uCol: { value: C('#ffc98c') } },
+        vertexShader: /* glsl */ `
+          attribute float aY; uniform float uTime; uniform float uFocal; uniform float uSize; varying float vA;
+          void main() {
+            float wave = 0.5 + 0.5 * sin(uTime * 0.6283 - aY * 4.4);
+            vA = 0.36 * (0.9775 + 0.045 * wave);
+            vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+            gl_PointSize = uSize * uFocal / max(0.4, -mv.z);
+          }`,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uTex; uniform vec3 uCol; varying float vA;
+          void main() {
+            float a = texture2D(uTex, gl_PointCoord).a;
+            a = a * a * vA;
+            if (a < 0.003) discard;
+            gl_FragColor = vec4(uCol * 0.8, a);
+            #include <colorspace_fragment>
+          }`,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const tglow = new THREE.Points(own(tg), own(tmat));
+      tglow.renderOrder = 3;
+      groups.wall.add(tglow);
     }
     // 1위: 작은 검은 판(글씨는 아래 글 아틀라스)
     const wins = cw.cells.filter((c) => c.item && c.item.type === 'win');
@@ -1351,7 +1349,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       const ps = lin('#2c2f39');
       const pt = lin('#4a4e5c');
       for (const c of wins) {
-        const shelf = c.y - s.cell / 2 + g2;
+        const shelf = c.y - s.cell / 2 + g2 + 0.002;
         const pw = 0.5;
         const ph = 0.62;
         c.plate = { w: pw, h: ph, y: shelf + ph / 2, n: WALL_N + CELL_D * 0.42 + 0.025 };
@@ -1537,16 +1535,17 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     if (!items.length) return;
     const A = textAtlas(items, 2048);
     const light = new Geo();
+    const label = new Geo();
     const gold = new Geo();
     const ink = new Geo();
     parts.forEach((p, i) => {
       if (p.kind === 'award') {
         const c = p.c;
         const shelfY = c.y - cw.slot.cell / 2;
-        light.wallQuad(c, 0, shelfY, cw.slot.cell - 0.12, 0.07, WALL_N + CELL_D + 0.002, A.uv(i), [1, 1, 1, 1]);
+        label.wallQuad(c, 0, shelfY, cw.slot.cell - 0.12, 0.07, WALL_N + CELL_D + 0.005, A.uv(i), [1, 1, 1, 1]);
       } else if (p.kind === 'win') {
         const c = p.c;
-        gold.wallQuad(c, 0, c.plate.y, c.plate.w, c.plate.h, c.plate.n + 0.002, A.uv(i), [1, 1, 1, 1]);
+        gold.wallQuad(c, 0, c.plate.y, c.plate.w, c.plate.h, c.plate.n + 0.003, A.uv(i), [1, 1, 1, 1]);
       } else if (p.kind === 'plaque') {
         const q = lay.plaque;
         const o = { x: q.x, z: q.z, a: q.a };
@@ -1561,8 +1560,10 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         ink.wallQuad(L.b.slot, L.u, L.y, L.w, L.h, L.b.face.n + 0.001, A.uv(i), [1, 1, 1, 1]);
       }
     });
+    const noFight = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 };
     if (!light.empty) addTo('wall', new THREE.Mesh(light.build(), textMat(A.tex, 'wall', '#dfe3ee', 1))).renderOrder = 2;
-    if (!gold.empty) addTo('wall', new THREE.Mesh(gold.build(), textMat(A.tex, 'wall', '#e7d2a2', 1.05))).renderOrder = 2;
+    if (!label.empty) addTo('wall', new THREE.Mesh(label.build(), textMat(A.tex, 'wall', '#cfd5e3', 0.8, noFight))).renderOrder = 2;
+    if (!gold.empty) addTo('wall', new THREE.Mesh(gold.build(), textMat(A.tex, 'wall', '#e7d2a2', 1.12, noFight))).renderOrder = 2;
     if (!ink.empty) addTo('wall', new THREE.Mesh(ink.build(), new THREE.MeshBasicMaterial({ alphaMap: A.tex, transparent: true, depthWrite: false, color: C('#414652'), toneMapped: false }))).renderOrder = 2;
   }
   // 정원 이름: 돌에 새긴 듯(어두운 글자 + 아래 가장자리 밝은 빛), 판 없음
