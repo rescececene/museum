@@ -525,6 +525,7 @@ let shareUrl = null;
 
 // ── 서버 ─────────────────────────────────────────────────────
 const tupleInfo = (w) => ({ col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a: w[9] ?? 0, v: 0, s: w[10] ?? 0 });
+let people = 0; // 지금 관람 중(서버 now, 같은 방 들어옴 · 나감으로 바로 고침)
 function startNet() {
   net = connect({ url: WS_URL, dev, getState: () => ({ day: Math.floor(visitDay() * 100) / 100, w: 1, sp: 16, x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)) }) });
   net.on('init', (m) => {
@@ -533,15 +534,27 @@ function startNet() {
     for (const w of m.ws || []) if (w[0] !== m.me) walkers.set(w[0], tupleInfo(w));
     avatar.userData.setColor(m.col);
     bump(m.total);
+    people = Math.max(1, Number(m.now) || 1, walkers.count() + 1); // 지금 관람 중(모든 방) — 플레이 화면 오른쪽 위
+    ui.setPeople(people);
     sent.v = -1; // 다시 붙으면 내 자리부터 다시 알림
     if (me.sitting) net.send({ t: 'e', k: 1 }); // 다시 붙으면 앉음이 풀려 있어 다시 알림
   });
-  net.on('j', (m) => walkers.set(m.w[0], tupleInfo(m.w)));
-  net.on('l', (m) => walkers.remove(m.id));
+  net.on('j', (m) => {
+    walkers.set(m.w[0], tupleInfo(m.w));
+    ui.setPeople(++people);
+  });
+  net.on('l', (m) => {
+    walkers.remove(m.id);
+    people = Math.max(1, people - 1);
+    ui.setPeople(people);
+  });
   net.on('p', (m) => walkers.set(m.id, m.v ? { x: m.x, z: m.z, a: m.a, v: 1, s: 0 } : { x: m.x, z: m.z, a: m.a, v: 0 }));
   net.on('e', (m) => walkers.emote(m.id, m.k));
   net.on('top', (m) => bump(m.n));
-  net.on('cnt', (m) => bump(m.total));
+  net.on('cnt', (m) => {
+    bump(m.total);
+    if (Number(m.now) >= 1) ui.setPeople((people = Number(m.now)));
+  });
   net.on('you', (m) => {
     clearTimeout(topWait);
     lit = true;
@@ -556,7 +569,10 @@ function startNet() {
     ui.lightMsg(ui.noText(m.why));
     ui.showSave();
   });
-  net.on('close', () => walkers.clear());
+  net.on('close', () => {
+    walkers.clear();
+    ui.setPeople(null); // 끊긴 동안은 숨김(다시 붙으면 init 이 다시 보여 줌)
+  });
 }
 
 function begin() {

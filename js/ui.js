@@ -13,6 +13,7 @@ export function build() {
     'beforeend',
     `<div id="hud" hidden>
       <button id="snd" class="icon" type="button" aria-label="소리 끄기">${SPEAKER}</button>
+      <div id="people" aria-live="polite" hidden></div>
     </div>
     <div id="place" aria-live="polite"><span></span></div>
     <div id="hint" hidden></div>
@@ -129,6 +130,18 @@ export function placeName(name, ms = 2600) {
   placeTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 export const placeShown = () => $('#place').classList.contains('on');
+
+// 플레이 화면 오른쪽 위: 지금 박물관에 있는 사람 수(서버 now — 모든 방). n 이 없으면 숨김
+export function setPeople(n) {
+  const el = $('#people');
+  if (!el) return;
+  if (!Number.isFinite(n) || n < 1) {
+    el.hidden = true;
+    return;
+  }
+  el.textContent = `지금 ${fmt(Math.round(n))}명 관람 중`;
+  el.hidden = false;
+}
 
 export function setSoundIcon(on) {
   const b = $('#snd');

@@ -34,6 +34,9 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #snd { position: absolute; left: calc(env(safe-area-inset-left) + 12px); top: calc(env(safe-area-inset-top) + 12px); width: 48px; height: 48px; border: 1px solid var(--line);
   border-radius: 50%; background: var(--glass); color: var(--cream); display: grid; place-items: center; pointer-events: auto;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+#people { position: absolute; right: calc(env(safe-area-inset-right) + 12px); top: calc(env(safe-area-inset-top) + 22px); padding: 6px 12px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--glass); color: var(--cream); font-size: 13px; line-height: 1.2; letter-spacing: -0.2px; pointer-events: none;
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 #snd .x { display: none; }
 #snd.off .x { display: inline; }
 #snd.off .w { display: none; }

@@ -241,16 +241,22 @@ export function layoutExhibits(D) {
     for (const g of groups.values()) g.sort((a, b) => score(a) - score(b) || byId(a, b));
     const dates = [...groups.keys()].sort();
     const out = [];
-    for (let r = 0; out.length < n; r++) {
+    // 같은 게시물(거의 같은 사진)은 한 장만 — 사용자 12-21 "아이코닉 아티스트상은 왜 똑같은 사진 2개나"
+    const post = (p) => p.id.replace(/_\d+$/, '');
+    const seenPost = new Set([...used].map((id) => id.replace(/_\d+$/, '')));
+    for (;;) {
       let any = false;
       for (const d of dates) {
+        if (out.length >= n) break;
         const g = groups.get(d);
-        if (g[r] && out.length < n) {
-          out.push(g[r]);
-          any = true;
-        }
+        while (g.length && seenPost.has(post(g[0]))) g.shift();
+        if (!g.length) continue;
+        const p = g.shift();
+        seenPost.add(post(p));
+        out.push(p);
+        any = true;
       }
-      if (!any) break;
+      if (!any || out.length >= n) break;
     }
     return out;
   };
