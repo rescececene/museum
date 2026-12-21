@@ -123,11 +123,15 @@ function torsoGeometry() {
 
 // 모양(모두 몸 기준 좌표, 서 있을 때 발바닥 = 0). 앉은 다리는 앉는 면 = 0 기준
 export function avatarParts() {
-  const upper = merge([
-    torsoGeometry(),
-    new THREE.CylinderGeometry(0.048, 0.055, 0.12, 10).translate(0, 1.43, 0), // 목
-    new THREE.SphereGeometry(0.105, 16, 12).scale(0.95, 1.12, 1.02).translate(0, HEAD_Y, 0.005), // 머리
-  ]);
+  const torso = torsoGeometry();
+  const neck = new THREE.CylinderGeometry(0.048, 0.055, 0.12, 10).translate(0, 1.43, 0);
+  const head = new THREE.SphereGeometry(0.105, 16, 12).scale(0.95, 1.12, 1.02).translate(0, HEAD_Y, 0.005);
+  // 머리카락: 정수리 · 뒤통수를 덮는 둥근 모양 — 짧은 머리 / 어깨까지 오는 긴 머리(그림자 모양이 사람답게)
+  const cap = () => new THREE.SphereGeometry(0.116, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.62).scale(1.0, 1.02, 1.08).translate(0, HEAD_Y + 0.012, -0.012);
+  const nape = () => new THREE.SphereGeometry(0.1, 12, 8).scale(1.06, 0.9, 0.8).translate(0, HEAD_Y - 0.045, -0.04);
+  const longBack = new THREE.CapsuleGeometry(0.07, 0.2, 3, 10).scale(1.55, 1, 0.55).translate(0, HEAD_Y - 0.17, -0.06);
+  const upper = merge([torso, neck, head, cap(), nape()]);
+  const upperLong = merge([torso, neck, head, cap(), nape(), longBack]);
   const armL = merge([tube(SHOULDER_L, HAND_L, ARM), new THREE.SphereGeometry(0.04, 10, 8).scale(0.8, 1.2, 0.9).translate(HAND_L.x, HAND_L.y - 0.03, HAND_L.z)]);
   const armR = merge([
     tube(SHOULDER_R, ELBOW_R, [[0, 0.046], [1, 0.037]]),
@@ -160,7 +164,7 @@ export function avatarParts() {
   ]);
   const glass = bottleGeometry();
   const core = new THREE.SphereGeometry(0.026, 10, 8).scale(1, 1.15, 1).translate(LANTERN.x, LANTERN.y, LANTERN.z);
-  return { upper, armL, armR, legL, legR, legsSit, legsFloor, frame, glass, core };
+  return { upper, upperLong, armL, armR, legL, legR, legsSit, legsFloor, frame, glass, core };
 }
 
 // ── 그림자 재질: 짙은 무광 + 빛을 받는 쪽 가장자리만 살짝(공간마다 빛 색 · 쪽) ──
@@ -194,9 +198,19 @@ export function shadowMaterial(color = '#ffffff') {
   m.customProgramCacheKey = () => 'shadow-rim-1';
   return m;
 }
+// 사람마다 머리 모양(긴 머리 · 짧은 머리)과 키 · 어깨가 조금씩 다름(서버가 준 색 번호 · 사람 번호로 늘 같게)
+export const longHair = (col) => ((col % 8) + 8) % 8 % 2 === 0;
+export function bodyScale(seed) {
+  let h = 2166136261;
+  for (const ch of String(seed)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  const r1 = ((h >>> 0) % 1000) / 1000;
+  const r2 = ((Math.imul(h, 2654435761) >>> 0) % 1000) / 1000;
+  return { y: 0.95 + 0.09 * r1, xz: 0.96 + 0.08 * r2 };
+}
+
 // 사람마다 아주 옅은 색 기운만(거의 검정)
-const INK = new THREE.Color('#0d0d0d');
-export const tint = (col, out = new THREE.Color()) => out.copy(INK).lerp(new THREE.Color(COLORS[((col % 8) + 8) % 8]), 0.035);
+const INK = new THREE.Color('#090909');
+export const tint = (col, out = new THREE.Color()) => out.copy(INK).lerp(new THREE.Color(COLORS[((col % 8) + 8) % 8]), 0.014);
 
 // 투명한 병 재질 — 속 빛이 비쳐 밝은 유리로 보이게
 export function glassMaterial() {
@@ -262,8 +276,8 @@ export function poseParts(out, st) {
     }
   }
   // 다리: 걸을 때 엉덩이를 축으로 앞뒤로
-  out.qLegL.setFromAxisAngle(XAXIS, -0.4 * sw);
-  out.qLegR.setFromAxisAngle(XAXIS, 0.4 * sw);
+  out.qLegL.setFromAxisAngle(XAXIS, -0.46 * sw);
+  out.qLegR.setFromAxisAngle(XAXIS, 0.46 * sw);
   const drop = sitting ? -SIT_DROP : 0;
   out.upper.makeTranslation(0, drop + out.bob, 0);
   out.armL.multiplyMatrices(out.upper, jointMatrix(_m, SHOULDER_L, out.qL));
@@ -291,7 +305,7 @@ export function createAvatar(col = 0) {
     g.add(m);
     return m;
   };
-  const upper = mesh(p.upper, body);
+  const upper = mesh(longHair(col) ? p.upperLong : p.upper, body);
   const armL = mesh(p.armL, body);
   const armR = mesh(p.armR, body);
   const legL = mesh(p.legL, body);
@@ -324,6 +338,9 @@ export function createAvatar(col = 0) {
   g.userData.legsShown = () => legsSit.visible || legsFloor.visible;
   g.userData.headLocalY = () => HEAD_TOP + (sitKind ? -SIT_DROP : 0);
   g.userData.lantern = (out) => out.copy(LANTERN).applyMatrix4(core.matrix).applyMatrix4(g.matrixWorld);
-  g.userData.setColor = (c) => body.color.copy(tint(c));
+  g.userData.setColor = (c) => {
+    body.color.copy(tint(c));
+    upper.geometry = longHair(c) ? p.upperLong : p.upper;
+  };
   return g;
 }

@@ -2,12 +2,13 @@
 // 받은 자리로 부드럽게 따라가고, 앉기 · 인사 · 박수를 보여 줌. 바닥 높이(계단 · 비탈)는 plan.heightAt.
 // 걷는 사람은 다음 신호(1.5초마다)가 올 때까지 바라보는 쪽으로 계속 걷는 것으로 어림(벽 · 전시물은 피해서).
 import * as THREE from 'three';
-import { avatarParts, shadowMaterial, tint, glassMaterial, poseParts, newPose, LANTERN, GLOW, HEAD_TOP, SIT_DROP } from './avatar.js';
-import { dotTexture } from './gfx.js';
+import { avatarParts, shadowMaterial, tint, glassMaterial, poseParts, newPose, longHair, bodyScale, LANTERN, GLOW, HEAD_TOP, SIT_DROP } from './avatar.js';
+import { dotTexture, contactShadowMaterial, contactShadowGeometry } from './gfx.js';
 import { move, heightAt } from './plan.js';
 import { followY, seatNear } from './walk.js';
 
 const SPEED = 2.6; // m/s — main.js 의 걷는 빠르기와 같게
+const STRIDE = (Math.PI * 2) / 1.6; // 한 걸음 주기(두 발) = 1.6m — main.js 와 같게
 const AHEAD = 1.7; // 마지막 신호 뒤로 이만큼(초)만 앞질러 그림
 const CAP = 64;
 
@@ -22,6 +23,9 @@ export function createWalkers(scene) {
   };
   const bodyMat = shadowMaterial('#ffffff'); // 사람마다 옅은 색 기운은 instanceColor 로
   const upper = mk(parts.upper, bodyMat);
+  const upperLong = mk(parts.upperLong, bodyMat);
+  const shadow = mk(contactShadowGeometry(), contactShadowMaterial());
+  shadow.renderOrder = 1;
   const armL = mk(parts.armL, bodyMat);
   const armR = mk(parts.armR, bodyMat);
   const legL = mk(parts.legL, bodyMat);
@@ -32,8 +36,8 @@ export function createWalkers(scene) {
   const core = mk(parts.core, new THREE.MeshBasicMaterial({ color: '#ffe6ee' }));
   const glass = mk(parts.glass, glassMaterial());
   glass.renderOrder = 2;
-  const tinted = [upper, armL, armR, legL, legR, legsSit, legsFloor];
-  const all = [...tinted, frame, core, glass];
+  const tinted = [upper, upperLong, armL, armR, legL, legR, legsSit, legsFloor];
+  const all = [...tinted, frame, core, glass, shadow];
   const glowGeo = new THREE.BufferGeometry();
   const glowPos = new Float32Array(CAP * 3);
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
@@ -46,6 +50,7 @@ export function createWalkers(scene) {
   // wid → {col, x, z, a, v, s, px, pz, pt(어림한 자리 · 신호 뒤 지난 초), cx, cz, cy, ca(그리는 자리), ph, ek, et, seat}
   const list = new Map();
   const root = new THREE.Object3D();
+  const S = new THREE.Matrix4();
   const pose = newPose();
   const m = new THREE.Matrix4();
   const c = new THREE.Color();
@@ -80,7 +85,7 @@ export function createWalkers(scene) {
       const da = Math.atan2(Math.sin(wantA - w.ca), Math.cos(wantA - w.ca));
       w.ca += da * k;
       const moving = !w.s && (gap > 0.06 || ahead);
-      if (moving) w.ph += dt * 7;
+      if (moving) w.ph += dt * Math.min(14, (ahead ? SPEED : Math.min(SPEED, (gap * 6) / 1)) * STRIDE); // 걸음 빠르기 = 다가가는 빠르기
       const floorY = w.seat ? w.seat.top : heightAt(w.cx, w.cz);
       w.cy = w.cy == null ? floorY : w.seat ? floorY : followY(w.cy, floorY, dt);
       const et = clock - w.et;
@@ -88,8 +93,12 @@ export function createWalkers(scene) {
       root.position.set(w.cx, w.cy, w.cz);
       root.rotation.set(0, w.ca, pose.sway);
       root.updateMatrix();
-      const R = root.matrix;
-      upper.setMatrixAt(i, m.multiplyMatrices(R, pose.upper));
+      const R = root.matrix.multiply(S.makeScale(w.sc.xz, w.sc.y, w.sc.xz)); // 사람마다 키 · 어깨 조금씩
+      const long = longHair(w.col || 0);
+      upper.setMatrixAt(i, long ? ZERO : m.multiplyMatrices(R, pose.upper));
+      upperLong.setMatrixAt(i, long ? m.multiplyMatrices(R, pose.upper) : ZERO);
+      // 발밑 그림자: 바닥(앉아도 바닥) 바로 위
+      shadow.setMatrixAt(i, m.makeTranslation(w.cx, heightAt(w.cx, w.cz) + 0.02, w.cz).multiply(S.makeRotationY(w.ca)));
       armL.setMatrixAt(i, m.multiplyMatrices(R, pose.armL));
       armR.setMatrixAt(i, m.multiplyMatrices(R, pose.armR));
       legL.setMatrixAt(i, w.seat ? ZERO : m.multiplyMatrices(R, pose.legL));
@@ -127,6 +136,7 @@ export function createWalkers(scene) {
         w.cz = w.z;
         w.ca = w.a;
         w.cy = null;
+        w.sc = bodyScale(wid);
       }
       if ('x' in info) {
         // 받은 자리에서 다시 어림

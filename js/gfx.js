@@ -52,3 +52,19 @@ export function dotTexture(size = 64, soft = 0.0) {
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
 }
+
+// 발밑 그림자: 가운데가 진하고 가장자리로 사라지는 둥근 그림(사람이 바닥에 떠 보이지 않게)
+export function contactShadowMaterial(opacity = 0.42) {
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, 'rgba(0,0,0,1)');
+  grd.addColorStop(0.45, 'rgba(0,0,0,0.55)');
+  grd.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  const t = new THREE.CanvasTexture(c);
+  return new THREE.MeshBasicMaterial({ map: t, color: '#000000', transparent: true, opacity, depthWrite: false, toneMapped: false });
+}
+export const contactShadowGeometry = () => new THREE.PlaneGeometry(0.95, 0.75).rotateX(-Math.PI / 2);

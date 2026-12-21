@@ -11,7 +11,7 @@ import { connect } from './net.js';
 import { createSound } from './sound.js';
 import { openVideo, closeVideo } from './yt.js';
 import { makeShareImage } from './share.js';
-import { dotTexture } from './gfx.js';
+import { dotTexture, contactShadowMaterial, contactShadowGeometry } from './gfx.js';
 import * as ui from './ui.js';
 import * as SC from './scene.js';
 import { DEV, WS_URL, STATS_URL, FAST, Q } from './config.js';
@@ -53,7 +53,11 @@ const camDist = DEV && Q.get('camdist') ? Number(Q.get('camdist')) : CAM_DIST;
 
 // ── 공간: 정원 먼저, 나머지는 뒤에서 ────────────────────────────
 const spaces = new Map(); // id → Group
-spaces.set('garden', await SC.loadSpace('garden', scene));
+try {
+  spaces.set('garden', await SC.loadSpace('garden', scene));
+} catch (e) {
+  console.warn('[main] 정원을 못 불러옴, 그래도 시작', e); // scene.js 가 임시 상자로 대신하니 여기까진 거의 안 옴
+}
 let rig = SC.moodLights('garden', scene);
 ui.entryLoading(0.6);
 const restLoaded = (async () => {
@@ -71,11 +75,15 @@ const restLoaded = (async () => {
 // ── 전시물(exhibits.js): 없거나 늦으면 빈 채로 시작, 생기면 붙임 ──
 const NO_EX = { pickables: [], update() {}, prefetch() {}, setStars() {}, myStar: () => null, cardFor: () => null, dispose() {} };
 let ex = NO_EX;
+let exMod = null; // exhibits.js 모듈(별 자리 계산 starPos 를 같이 씀)
 const exRoot = new THREE.Group();
 exRoot.name = 'exhibits';
 scene.add(exRoot);
 const exReady = import('./exhibits.js')
-  .then((m) => (m && m.buildExhibits ? m.buildExhibits(exRoot, { renderer, camera, scene }) : null))
+  .then((m) => {
+    exMod = m;
+    return m && m.buildExhibits ? m.buildExhibits(exRoot, { renderer, camera, scene }) : null;
+  })
   .then((x) => {
     if (x) {
       ex = { ...NO_EX, ...x };
@@ -103,6 +111,9 @@ const glowTex = dotTexture(64);
 const myGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: GLOW, transparent: true, opacity: 0.6, depthWrite: false, blending: THREE.AdditiveBlending }));
 myGlow.scale.setScalar(0.5);
 scene.add(myGlow);
+const myShadow = new THREE.Mesh(contactShadowGeometry(), contactShadowMaterial());
+myShadow.renderOrder = 1;
+scene.add(myShadow);
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
@@ -118,6 +129,7 @@ let lastEmote = -Infinity;
 let walkPhase = 0;
 const sent = { x: 0, z: 0, a: 0, v: -1, t: 0 };
 const SPEED = 2.6 * FAST; // m/s
+const STRIDE = (Math.PI * 2) / 1.6; // 한 걸음 주기(두 발) = 1.6m
 const r2 = (v) => Math.round(v * 100) / 100;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a)); // 서버는 −π~π 밖을 잘라서 늘 이 안으로
 const angLerp = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
@@ -261,14 +273,33 @@ function setMyStar(n) {
     return null;
   }
 }
+// 내 별 자리: 전시물과 같은 계산(돔은 scene.DOME 먼저) — 빛이 닿을 때 별이 반짝이게 미리 앎
+function starTarget(n) {
+  if (!exMod || typeof exMod.starPos !== 'function') return null;
+  try {
+    return toVec(exMod.starPos(n - 1, SC.DOME || exMod.DOME));
+  } catch {
+    return null;
+  }
+}
 function lightMine(n) {
-  const to = setMyStar(n);
+  const early = starTarget(n);
+  const to = early || setMyStar(n); // 미리 못 구하면 별부터 켜고 날림
   if (!to) return Promise.resolve();
   return new Promise((resolve) => {
     const from = avatar.userData.lantern(new THREE.Vector3());
     const ctrl = from.clone().lerp(to, 0.5);
     ctrl.y = Math.max(from.y, to.y) + 1.5;
-    fly = { from, to, ctrl, t: 0, resolve };
+    fly = {
+      from,
+      to,
+      ctrl,
+      t: 0,
+      resolve: () => {
+        if (early) setMyStar(n); // 빛이 닿는 순간 내 별이 반짝
+        resolve();
+      },
+    };
     flyer.visible = true;
   });
 }
@@ -289,8 +320,8 @@ function snapshot(w, h) {
   cam.lookAt(0, 5.2, 30);
   const vis = new Map([...spaces].map(([id, g]) => [id, g.visible]));
   for (const [id, g] of spaces) g.visible = id === 'room1000' || id === 'garden';
-  const meVis = [avatar.visible, myGlow.visible];
-  avatar.visible = myGlow.visible = false; // 내 몸이 카메라 바로 앞을 가리지 않게(다른 관람객은 그대로)
+  const meVis = [avatar.visible, myGlow.visible, myShadow.visible];
+  avatar.visible = myGlow.visible = myShadow.visible = false; // 내 몸이 카메라 바로 앞을 가리지 않게(다른 관람객은 그대로)
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
   renderer.render(scene, cam);
@@ -301,7 +332,7 @@ function snapshot(w, h) {
   renderer.setPixelRatio(prr);
   renderer.setSize(size.x, size.y, false);
   for (const [id, g] of spaces) g.visible = vis.get(id);
-  [avatar.visible, myGlow.visible] = meVis;
+  [avatar.visible, myGlow.visible, myShadow.visible] = meVis;
   return c;
 }
 
@@ -466,6 +497,8 @@ let frozen = false;
 let clock = 0;
 const camPos = new THREE.Vector3();
 const lantern = new THREE.Vector3();
+const _v = new THREE.Vector3();
+const _bg = new THREE.Color();
 const prefetched = new Set(['garden']);
 let soundTick = 0;
 
@@ -511,9 +544,11 @@ function loop(now) {
       const x0 = me.x;
       const z0 = me.z;
       for (let i = 0; i < n; i++) Object.assign(me, move(me, dx / n, dz / n));
-      me.moving = Math.hypot(me.x - x0, me.z - z0) > 1e-4;
+      const went = Math.hypot(me.x - x0, me.z - z0);
+      me.moving = went > 1e-4;
+      walkPhase += Math.min(14, (went / Math.max(dt, 1e-3)) * STRIDE) * dt; // 걸음 빠르기 = 실제로 간 빠르기
       if (Math.hypot(dx, dz) > 1e-5) me.a = angLerp(me.a, Math.atan2(dx, dz), Math.min(1, dt * 10));
-      if (!look.dragging && !auto && inp.mz > 0.3) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.6)); // 앞으로 걸으면 카메라가 천천히 뒤로 붙음
+      if (!look.dragging && !(auto && !auto.done) && inp.mz > 0.3) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.6)); // 앞으로 걸으면 카메라가 천천히 뒤로 붙음
     } else me.moving = false;
     sendPos(now);
     // 가까운 전시물
@@ -544,10 +579,11 @@ function loop(now) {
   // 몸: 바닥 높이(계단 · 비탈)는 부드럽게, 앉으면 앉는 면
   if (me.sitting) me.y = me.sitY;
   else me.y = camSnap ? heightAt(me.x, me.z) : followY(me.y, heightAt(me.x, me.z), dt);
-  if (me.moving) walkPhase += dt * 7;
   me.emoteT += dt;
   avatar.position.set(me.x, me.y, me.z);
   avatar.rotation.y = me.a;
+  myShadow.position.set(me.x, heightAt(me.x, me.z) + 0.02, me.z);
+  myShadow.rotation.y = me.a;
   avatar.userData.pose({ k: me.emoteK, t: me.emoteT, phase: walkPhase, walking: me.moving && !me.sitting });
   avatar.updateMatrixWorld();
   avatar.userData.lantern(lantern);
@@ -558,7 +594,7 @@ function loop(now) {
   const c0 = cameraClamp(cw.target, cw.want);
   const c = cameraClamp(cw.target, liftCam(cw.target, c0, camDist * Math.cos(pitch))); // 좁은 곳: 위로(천장 아래까지)
   if (camSnap) camPos.set(c.x, c.y, c.z);
-  else camPos.lerp(new THREE.Vector3(c.x, c.y, c.z), 1 - Math.exp(-dt * 7));
+  else camPos.lerp(_v.set(c.x, c.y, c.z), 1 - Math.exp(-dt * 7));
   camSnap = false;
   camera.position.copy(camPos);
   camera.lookAt(cw.look.x, cw.look.y, cw.look.z);
@@ -577,7 +613,7 @@ function loop(now) {
   }
   walkers.update(dt);
   SC.updateScene(dt, clock, camera);
-  if (rig && rig.to && rig.to.bg != null) scene.background.lerp(new THREE.Color(rig.to.bg), 1 - Math.exp(-dt * 2.5));
+  if (rig && rig.to && rig.to.bg != null) scene.background.lerp(_bg.set(rig.to.bg), 1 - Math.exp(-dt * 2.5));
   try {
     ex.update(dt, clock, { x: me.x, z: me.z, y: me.y, a: me.a, yaw, space });
   } catch (e) {
