@@ -103,14 +103,19 @@ export function wallOrder(AWARDS, WINS, cols, rows) {
   }
   return { items, groups };
 }
+// 날짜 범위: ['2026-12-05', '2026-12-06'] → '2026.12.05–12.06'(하루면 그날)
+export function dateRange(dates) {
+  const ds = [...new Set(dates)].sort();
+  if (!ds.length) return '';
+  const a = dotDate(ds[0]);
+  if (ds.length === 1) return a;
+  const z = ds[ds.length - 1];
+  return `${a}–${z.slice(0, 4) === ds[0].slice(0, 4) ? dotDate(z.slice(5)) : dotDate(z)}`;
+}
 // 시상식 이름판 글: '아시아 아티스트 어워즈 · 2026.12.05–12.06'
 export function groupText(event, dates) {
-  const ds = [...dates].sort();
-  if (!ds.length) return event;
-  const a = dotDate(ds[0]);
-  if (ds.length === 1) return `${event} · ${a}`;
-  const z = ds[ds.length - 1];
-  return `${event} · ${a}–${z.slice(0, 4) === ds[0].slice(0, 4) ? dotDate(z.slice(5)) : dotDate(z)}`;
+  const r = dateRange(dates);
+  return r ? `${event} · ${r}` : event;
 }
 
 // ───────────────────────────── 재질 · 그림 면 ─────────────────────────────

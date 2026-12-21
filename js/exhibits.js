@@ -7,9 +7,9 @@
 //   ex.pickables  → plan.pickNear(ex.pickables, me) 로 고름 · ex.cardFor(p) → { tag, title, sub, lines[], image?, credit?, video?, color? }
 //   ex.update(dt, t, { x, z, space })  — 매 프레임(가까운 공간 사진 받기 · 별 반짝임 · 응원봉 숨쉬는 빛)
 //   ex.prefetch(spaceId) → Promise · ex.setStars(n) · ex.myStar(n?) → 내 별 자리 {x,y,z} · ex.dispose()
-import { SLOTS, SPACES, SPACE_NAME, DOORS, packCluster, cells as gridCells } from './plan.js';
+import { SLOTS, SPACES, SPACE_NAME, DOORS, packCluster, cells as gridCells, pickNear } from './plan.js';
 import { ERAS as C_ERAS, SCENES as C_SCENES } from './content.js';
-import { wallOrder, groupText, buildTrophies } from './trophies.js';
+import { wallOrder, groupText, dateRange, buildTrophies } from './trophies.js';
 
 // ───────────────────────────── 계산(화면 없이) ─────────────────────────────
 export const STAR_CAP = 4096; // 별 자리 수(이보다 많으면 같은 자리를 다시 씀)
@@ -18,7 +18,7 @@ const BANNED = /\uC5F0\uC18D|\uBBFF\uC5B4\s?\uB2EC\uB77C|\uBBFF\uC5B4\s?\uC918/;
 const KIND_RANK = { 공식사진: 0, 갤사진: 1, 무대: 2, 기사: 3, 뮤비: 4, 비하인드: 5 };
 const LOOK_COL = { floral: '#c9a3aa', sea: '#9fb9b8', bubbles: '#b7c9d3', rain: '#86a184', forest: '#9c6b7a', incense: '#8b7d70', night: '#b4a99d' }; // 임시값 색
 const SHOWS = ['더 쇼', '쇼! 음악중심', '음악중심', '인기가요', '쇼챔피언', '쇼 챔피언', '뮤직뱅크', '엠카운트다운', '엠카'];
-const CEREMONY_RE = /어워|AWARD|Award|시상|대상|가요대|골든디스크|^[A-Z0-9]{2,6}$/;
+const CEREMONY_RE = /어워|AWARD|Award|시상|대상|가요대|골든디스크|^(?:\d{4})?[A-Z0-9]{2,6}$/; // 줄임말(KGMA · MMA)은 앞에 해가 붙어도(2026TMA · 2026KWDA)
 
 const DAY0 = Date.UTC(2024, 2, 26);
 const isoOfDay = (d) => new Date(DAY0 + (d - 1) * 864e5).toISOString().slice(0, 10);
@@ -578,7 +578,8 @@ export function layoutExhibits(D) {
     boxes.set(era.id, list);
   }
 
-  // 2) 빛의 벽 빛 상자: 시상식 사진(날짜마다 돌아가며) → 모자라면 1위 날 음악방송 사진 → 그래도 없으면 빈 상자
+  // 2) 빛의 벽 빛 상자(12-22 '오른쪽 벽면 두개다 AAA 사진이니까 좀 그러네'): 시상식마다 한 장 — 최근 시상식부터 넷까지(그 시상식 가장 좋은 단체 사진)
+  //    → 남은 칸은 1위 날 음악방송 사진(날짜마다 돌아가며) → 그래도 없으면 빈 상자. 놓는 차례는 날짜 순, 카드는 그 시상식 상 전부
   const wallSlots = ['n1', 'n2', 'n3', 's3', 's2', 's1'].map((k) => SLOTS.find((s) => s.id === `lb-wall-${k}`)).filter(Boolean); // 걷는 차례(북벽 서→동, 남벽 동→서)
   const spread = (cands, n) => {
     const groups = new Map();
@@ -608,12 +609,36 @@ export function layoutExhibits(D) {
     }
     return out;
   };
-  const cer = spread(D.POOL.filter((p) => free(p) && !solo(p) && isCeremonyPhoto(p, D)), wallSlots.length).map((p) => ({ type: 'ceremony', photo: take(p) }));
+  const evOfDate = (date) => (D.AWARDS.find((a) => a.date === date) || {}).event || null;
+  const lastOf = (ev) => D.AWARDS.filter((a) => a.event === ev).reduce((m, a) => (a.date > m ? a.date : m), '');
+  const cerByEv = new Map();
+  for (const p of D.POOL.filter((q) => free(q) && !solo(q) && isCeremonyPhoto(q, D))) {
+    const ev = evOfDate(p.date);
+    if (!ev) continue;
+    if (!cerByEv.has(ev)) cerByEv.set(ev, []);
+    cerByEv.get(ev).push(p);
+  }
+  const cer = [];
+  {
+    const postOf = (id) => String(id).replace(/_\d+$/, '');
+    const seenPost = new Set([...used].map(postOf));
+    const evs = [...cerByEv.keys()].sort((a, b) => (lastOf(a) < lastOf(b) ? 1 : lastOf(a) > lastOf(b) ? -1 : a < b ? -1 : 1));
+    for (const ev of evs) {
+      if (cer.length >= Math.min(4, wallSlots.length)) break;
+      const p = best(cerByEv.get(ev).filter((q) => !seenPost.has(postOf(q.id))));
+      if (!p) continue;
+      seenPost.add(postOf(p.id));
+      cer.push({ type: 'ceremony', photo: take(p) });
+    }
+  }
   const win = spread(D.POOL.filter((p) => free(p) && !solo(p) && isWinPhoto(p, D)), wallSlots.length - cer.length).map((p) => ({ type: 'win', photo: take(p) }));
   const wallItems = [...cer, ...win].sort((a, b) => byDate(a.photo, b.photo) || byId(a.photo, b.photo));
+  // 시상식 빛 상자 카드: 그 날짜가 아니라 그 시상식의 상 전부(이틀이면 날짜 범위)
   const awardOn = (date) => {
-    const list = D.AWARDS.filter((a) => a.date === date);
-    return list.length ? { date, event: list[0].event, names: list.map((a) => a.name) } : null;
+    const event = evOfDate(date);
+    if (!event) return null;
+    const list = D.AWARDS.filter((a) => a.event === event);
+    return { date, event, names: list.map((a) => a.name), dates: [...new Set(list.map((a) => a.date))].sort() };
   };
 
   // 3) 남은 빛 상자(큰 날이 모자란 시대만): 그 시대 가장 좋은 사진(같은 날 · 같은 게시물은 피함) → 없으면 빈 빛
@@ -703,16 +728,42 @@ export function layoutExhibits(D) {
   for (const e of eralines) pickables.push({ id: e.slot.id, kind: 'eraline', space: e.slot.space, x: e.slot.x, z: e.slot.z, a: e.slot.a, y: e.slot.y, w: e.slot.w, h: e.slot.h, ref: true, label: short(e.era.title), era: e.era.id });
   for (const p of plinths) pickables.push({ id: p.slot.id, kind: 'plinth', space: p.slot.space, x: p.slot.x, z: p.slot.z, a: p.slot.a, y: p.slot.h, ref: true, label: short(scentName(p.era.scent)), era: p.era.id });
   if (cellwall) {
+    // 상(12-22): 시상식 묶음마다 보기 자리(묶음 가운데) — 카드 = 시상식 이름 · 날짜 · 상 이름 전부 · 그 시상식 단체 사진.
+    // '보기'는 높이를 모르고 가로 자리로만 고름 → 아래 줄 묶음과 가로 자리가 같아 앞에 서도 안 잡히는 위 칸 묶음은 그 아래 묶음 카드 끝에 붙임(above)
+    const photoOf = (dates) => best(D.POOL.filter((q) => dates.includes(q.date) && !solo(q) && isCeremonyPhoto(q, D)));
+    const gp = [...cellwall.groups]
+      .sort((p, q) => p.row - q.row || p.cells[0].col - q.cells[0].col)
+      .map((g) => ({ id: `cellg-${g.row}-${g.cells[0].col}`, kind: 'cell', space: cw.space, x: g.x, z: g.z, a: g.a, y: g.cells[0].y, w: g.w, h: cw.cell, ref: true, label: short(g.event, 16), items: g.cells.map((c) => c.item), group: { event: g.event, dates: g.dates }, photo: photoOf(g.dates), above: [] }));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const p of gp) {
+        if (p.gone) continue;
+        const me = { x: p.x + Math.sin(p.a) * 1.5, z: p.z + Math.cos(p.a) * 1.5, a: p.a + Math.PI };
+        const got = pickNear(gp.filter((q) => !q.gone), me);
+        if (got && got !== p) {
+          got.above.push({ event: p.group.event, dates: p.group.dates, names: p.items.map((it) => it.name) }, ...p.above);
+          p.gone = true;
+          changed = true;
+        }
+      }
+    }
+    for (const p of gp) {
+      if (p.gone) continue;
+      delete p.gone;
+      pickables.push(p);
+    }
+    // 1위 판(맨 위 줄): 1위끼리 세로 줄마다 — 높이 있어 벽에서 3m 물러선 자리(트로피 앞에선 상 카드, 물러서면 1위 카드)
     const byCol = new Map();
     for (const c of cellwall.cells) {
-      if (!c.item) continue;
+      if (!c.item || c.item.type !== 'win') continue;
       if (!byCol.has(c.col)) byCol.set(c.col, []);
       byCol.get(c.col).push(c);
     }
+    const BACK = 3.0;
     for (const [col, list] of [...byCol.entries()].sort((p, q) => p[0] - q[0])) {
       list.sort((p, q) => p.row - q.row);
       const c0 = list[0];
-      pickables.push({ id: `cells-${col}`, kind: 'cell', space: cw.space, x: c0.x, z: c0.z, a: c0.a, y: list.reduce((s, c) => s + c.y, 0) / list.length, w: c0.size, h: c0.size * list.length, ref: true, label: c0.item.type === 'award' ? '수상 기록' : '1위 기록', items: list.map((c) => c.item) });
+      pickables.push({ id: `cells-${col}`, kind: 'cell', space: cw.space, x: c0.x + Math.sin(c0.a) * BACK, z: c0.z + Math.cos(c0.a) * BACK, a: c0.a, y: list.reduce((s, c) => s + c.y, 0) / list.length, w: c0.size, h: c0.size * list.length, ref: true, label: '1위 기록', items: list.map((c) => c.item) });
     }
   }
   if (pedestal) pickables.push({ id: pedestal.id, kind: 'pedestal', space: pedestal.space, x: pedestal.x, z: pedestal.z, a: pedestal.a, y: pedestal.base + pedestal.h, ref: true, label: '응원봉' });
@@ -737,15 +788,20 @@ export function makeCard(p, D, opt = {}) {
   else if (p.kind === 'photo') c = photoCard(p.photo);
   else if (p.kind === 'lightbox') {
     if (p.day) c = { tag: era ? era.title : '', title: p.day.title, sub: `${fmtDate(p.day.date)} · ${fmtN(p.day.day)}일째`, lines: [p.day.line], ...photoBits(p.photo), color };
-    else if (p.award) c = { tag: '시상식', title: p.award.event, sub: fmtDate(p.award.date), lines: p.award.names.slice(), ...photoBits(p.photo) };
+    else if (p.award) c = { tag: '시상식', title: p.award.event, sub: dateRange(p.award.dates || [p.award.date]), lines: p.award.names.slice(), ...photoBits(p.photo) };
     else if (p.win) c = { tag: '음악방송 1위', title: `${p.win.show} 1위`, sub: `${fmtDate(p.win.date)} · ${p.win.song}`, lines: [p.win.note], ...photoBits(p.photo) };
     else c = photoCard(p.photo);
   } else if (p.kind === 'plinth' && era) c = { tag: era.title, title: scentName(era.scent), sub: `${fmtDate(era.start)}부터`, lines: [era.line], color };
   else if (p.kind === 'eraline' && era) {
     const days = D.DAYS.filter((d) => eraOfDate(D.ERAS, d.date) === era.id).map((d) => `${fmtDate(d.date)} · ${d.title}`);
     c = { tag: scentName(era.scent), title: era.title, sub: `${fmtDate(era.start)} · ${fmtN(era.day)}일째`, lines: [era.line, ...days], color };
+  } else if (p.kind === 'cell' && p.group) {
+    // 시상식 묶음(12-22): 시상식 이름 · 날짜(이틀이면 범위) · 그 시상식 상 이름 전부 · 그 시상식 단체 사진 — 겹친 위 칸 묶음은 끝에 '위 칸 · …'
+    const lines = p.items.map((it) => it.name);
+    for (const u of p.above || []) lines.push(`위 칸 · ${u.event} · ${dateRange(u.dates)}`, ...u.names);
+    c = { tag: '시상식', title: p.group.event, sub: dateRange(p.group.dates), lines, ...photoBits(p.photo) };
   } else if (p.kind === 'cell') {
-    // 세로 줄 하나(아래 칸부터): 상 = 행사 · 연도 · 상 이름 / 1위 = 방송 · 날짜 · 곡 · 메모(금지어 든 메모만 뺌)
+    // 1위 판 세로 줄(아래 칸부터): 방송 · 날짜 · 곡 · 메모(금지어 든 메모만 뺌) — 상이 섞이면(예전 자료) 행사 · 연도 · 상 이름
     const items = p.items || [];
     const a = items.filter((it) => it.type === 'award').length;
     const w = items.length - a;
