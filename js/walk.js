@@ -36,7 +36,7 @@ export function followY(cur, target, dt) {
 // 공간마다 기본 시선(값이 클수록 위에서 내려다봄). 1000일 방은 별 천장이 보이게 거의 수평
 export const PITCH = { garden: 0.3, story: 0.28, wall: 0.17, room1000: 0.12, lounge: 0.3 };
 // 공간마다 시선을 드는 정도(m) — 1000일 방은 천장 별 쪽으로, 빛의 벽은 높은 격자 벽 쪽으로
-export const GAZE = { garden: 0, story: 0, wall: 0.9, room1000: 1.5, lounge: 0 };
+export const GAZE = { garden: 0, story: 0, wall: 0.9, room1000: 1.5, lounge: 0.4 }; // 안원잘부관: 서벽 큰 화면 쪽으로 조금
 export const EYE = 1.45; // 카메라가 따라가는 높이(머리쯤)
 
 // 카메라가 있고 싶은 자리: 사람(target) 뒤로 dist, 위로 — 보는 곳은 사람 앞쪽 조금 아래

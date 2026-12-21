@@ -35,6 +35,7 @@ export const MOODS = {
   story: { chordSec: 10, noteGap: [2.6, 5.0], bright: 1200 }, // 어둡고 깊음
   wall: { chordSec: 8, noteGap: [1.8, 3.4], bright: 1900 }, // 빛남
   room1000: { chordSec: 11, noteGap: [3.0, 6.0], bright: 1000 }, // 별 천장: 더 느리고 어둡게
-  lounge: { chordSec: 7, noteGap: [1.4, 3.0], bright: 2000 }, // 조금 더 경쾌하게(그래도 잔잔)
+  lounge: { chordSec: 7, noteGap: [1.2, 2.6], bright: 2300 }, // 안원잘부관: 따뜻하고 살짝 경쾌한 스튜디오(그래도 은은하게)
 };
+MOODS.studio = MOODS.lounge; // 배치의 분위기 이름(mood: 'studio')으로 불러도 같게
 export const mood = (space) => MOODS[space] || MOODS.garden;
