@@ -42,8 +42,9 @@ export const WALLS = [
 export const STEPS = { x0: -16 + WALL_T / 2, x1: -8, z0: -8, z1: 4, n: 3, rise: 0.45 };
 // 1000일 방: 바깥(r ≥ 8) 0 → 안쪽(r ≤ 3) 0.45 로 높아지는 바닥
 export const RAMP = { x: 0, z: 26, r0: 8, r1: 3, h: 0.45 };
-// 정원 동쪽 얕은 물(들어가지 못함, 둘레 돌 턱)
-export const POOL = { x0: 2, x1: 12, z0: -9, z1: 1, rim: 0.25 };
+// 정원 물은 없앰(사용자 12-21 "로비에 물 있는 거 별로야") → 그 자리에 쉼터: 가운데 밝은 원(차양을 열어 햇빛이 고임) 둘레 벤치 고리
+export const POOL = null;
+export const REST = { x: 5, z: -4, r: 3.6 };
 export const PEDESTAL = { x: 0, z: 26, r: 0.9, h: 1.1 }; // 응원봉 받침(안쪽 단 위)
 export const SPAWN = { x: 0, z: 8, a: Math.PI }; // 정원 남쪽, 북쪽(물 · 계단 · 이야기 문)을 봄
 
@@ -66,7 +67,6 @@ export function heightAt(x, z) {
 // ── 막는 것: 원(받침 · 벤치 · 시대 받침) · 네모(물 · 소파 · 칸막이) ──
 const OBST_C = []; // {x, z, r}
 const OBST_R = []; // {x0, x1, z0, z1}
-OBST_R.push({ x0: POOL.x0 - POOL.rim, x1: POOL.x1 + POOL.rim, z0: POOL.z0 - POOL.rim, z1: POOL.z1 + POOL.rim });
 for (const w of WALLS) OBST_R.push(w);
 OBST_C.push({ x: PEDESTAL.x, z: PEDESTAL.z, r: PEDESTAL.r });
 
@@ -97,6 +97,40 @@ for (const deg of [0, 60, -60, 120, -120]) {
     const sz = z + tz * off;
     OBST_C.push({ x: sx, z: sz, r: 0.42 });
     SEATS.push({ kind: 'bench', x: sx, z: sz, a, top: +(heightAt(sx, sz) + BENCH_H).toFixed(4) });
+  }
+}
+// 정원 쉼터 ① 가운데 밝은 원 둘레 벤치 여섯(가운데를 봄, 리센느 분홍 방석)
+export const GARDEN_BENCHES = [];
+for (let k = 0; k < 6; k++) {
+  const t = (k * Math.PI) / 3;
+  const x = REST.x + REST.r * Math.sin(t);
+  const z = REST.z + REST.r * Math.cos(t);
+  const a = t + Math.PI;
+  const tx = Math.cos(t);
+  const tz = -Math.sin(t);
+  GARDEN_BENCHES.push({ x, z, a, len: 1.6, depth: 0.5, top: BENCH_H });
+  for (const off of [-0.4, 0.4]) {
+    const sx = x + tx * off;
+    const sz = z + tz * off;
+    OBST_C.push({ x: sx, z: sz, r: 0.4 });
+    SEATS.push({ kind: 'bench', x: sx, z: sz, a, top: BENCH_H });
+  }
+}
+// 정원 쉼터 ② 동남쪽 안락의자 셋: 가운데 밝은 원을 봄(리센느 분홍)
+export const CHAIRS = [];
+{
+  const B = { x: 10.8, z: 6.2 };
+  const dx = REST.x - B.x;
+  const dz = REST.z - B.z;
+  const a = Math.atan2(dx, dz); // (sin a, cos a) = 가운데 쪽
+  const tx = Math.cos(a);
+  const tz = -Math.sin(a);
+  for (const k of [-1, 0, 1]) {
+    const x = B.x + tx * k * 1.6;
+    const z = B.z + tz * k * 1.6;
+    CHAIRS.push({ x, z, a, w: 0.9, depth: 0.85, top: 0.42 });
+    OBST_C.push({ x, z, r: 0.45 });
+    SEATS.push({ kind: 'sofa', x, z, a, top: 0.42 });
   }
 }
 // 쉼터 소파 둘: 서쪽 벽 화면을 봄
