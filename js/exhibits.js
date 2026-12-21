@@ -162,7 +162,9 @@ export function layoutExhibits(D) {
 
   // 빛 상자 사진 고르기: 큰 판 → 세로 사진(빛 상자가 세로) → 공식 · 현장 사진 → 같은 멤버 혼자 사진이 겹치지 않게
   const seen = new Map();
-  const score = (p) => (p.big ? 0 : 100) + (p.h >= p.w * 0.95 ? 0 : 20) + (KIND_RANK[p.kind] ?? 6) * 2 + (p.names && p.names.length === 1 ? (seen.get(p.names[0]) || 0) * 3 : 0);
+  // 빛 상자 고르기 점수(낮을수록 먼저): 큰 판 · 단체(사용자 12-21 "KGMA · 멜론뮤직어워드 사진은 단체로") · 세로 · 공식 · 같은 멤버 겹침 덜함
+  const solo = (p) => !!(p.names && p.names.length === 1);
+  const score = (p) => (p.big ? 0 : 100) + (solo(p) ? 30 : 0) + (p.h >= p.w * 0.95 ? 0 : 20) + (KIND_RANK[p.kind] ?? 6) * 2 + (solo(p) ? (seen.get(p.names[0]) || 0) * 3 : 0);
   const best = (list) => {
     let b = null;
     for (const p of list) if (!b || score(p) < score(b) || (score(p) === score(b) && (byDate(p, b) || byId(p, b)) < 0)) b = p;
@@ -221,8 +223,8 @@ export function layoutExhibits(D) {
     }
     return out;
   };
-  const cer = spread(D.POOL.filter((p) => free(p) && isCeremonyPhoto(p, D)), wallSlots.length).map((p) => ({ type: 'ceremony', photo: take(p) }));
-  const win = spread(D.POOL.filter((p) => free(p) && isWinPhoto(p, D)), wallSlots.length - cer.length).map((p) => ({ type: 'win', photo: take(p) }));
+  const cer = spread(D.POOL.filter((p) => free(p) && !solo(p) && isCeremonyPhoto(p, D)), wallSlots.length).map((p) => ({ type: 'ceremony', photo: take(p) }));
+  const win = spread(D.POOL.filter((p) => free(p) && !solo(p) && isWinPhoto(p, D)), wallSlots.length - cer.length).map((p) => ({ type: 'win', photo: take(p) }));
   const wallItems = [...cer, ...win].sort((a, b) => byDate(a.photo, b.photo) || byId(a.photo, b.photo));
   const awardOn = (date) => {
     const list = D.AWARDS.filter((a) => a.date === date);
