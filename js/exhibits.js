@@ -2369,6 +2369,12 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       const py = s.y + s.h / 2 - ph / 2;
       frames.wallBox(s, -pw / 2 - 0.03, pw / 2 + 0.03, py - ph / 2 - 0.03, py + ph / 2 + 0.03, WALL_N, 0.012, faces(dark, edge, lin('#3a3a42'), dark));
       chPics.wallQuad(s, 0, py, pw, ph, 0.014, chUv(i), [1, 1, 1, 1]);
+      // 그림 아래 글씨 자리: 구운 빛 면(벽 면 + 0.6cm)을 짙은 무광 판으로 가림 — 판 앞면은 벽 면에서 2.4cm(구운 면보다 1.8cm 앞)
+      const darkF = faces(lin('#15151a'), lin('#1d1d22'), lin('#26262c'), lin('#101013'));
+      frames.wallBox(s, -s.w / 2, s.w / 2, s.y - s.h / 2, py - ph / 2 - 0.03, WALL_N, WALL_N + 0.024, darkF);
+      // 그림 양옆 흰 띠도 같은 짙은 판으로(흰 빛이 눈부시지 않게 — 그림 테두리는 그대로)
+      frames.wallBox(s, -s.w / 2, -pw / 2 - 0.03, py - ph / 2 - 0.03, s.y + s.h / 2, WALL_N, WALL_N + 0.024, darkF);
+      frames.wallBox(s, pw / 2 + 0.03, s.w / 2, py - ph / 2 - 0.03, s.y + s.h / 2, WALL_N, WALL_N + 0.024, darkF);
       c.textTop = py - ph / 2 - 0.08;
     });
     if (aw.chapters.length) addTo('lounge', new THREE.Mesh(chPics.build(), chMat));
@@ -2457,7 +2463,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
           g.fillStyle = 'rgb(220,220,220)';
           g.font = `400 ${0.05 * m}px ${SANS}`;
           wrap(g, c.ch.line, w * 0.86).slice(0, 3).forEach((ln, k) => g.fillText(ln, x + w * 0.07, y + (0.33 + k * 0.075) * m));
-        } }, { k: 'cream', s, u: 0, y: c.textTop - th / 2, w: s.w, h: th, n: WALL_N + 0.004 });
+        } }, { k: 'cream', s, u: 0, y: c.textTop - th / 2, w: s.w, h: th, n: WALL_N + 0.03 });
       }
       for (const t of aw.tvs) {
         const s = t.slot;
@@ -2552,7 +2558,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         }
         geo[pt.k].wallQuad(pt.s, pt.u, pt.y, pt.w, pt.h, pt.n, A2.uv(i), [1, 1, 1, 1]);
       });
-      if (!geo.cream.empty) addTo('lounge', new THREE.Mesh(geo.cream.build(), textMat(A2.tex, 'lounge', '#f1e8d6', 1))).renderOrder = 2;
+      if (!geo.cream.empty) addTo('lounge', new THREE.Mesh(geo.cream.build(), textMat(A2.tex, 'lounge', '#f1e8d6', 1, { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }))).renderOrder = 3;
       if (!geo.light.empty) addTo('lounge', new THREE.Mesh(geo.light.build(), textMat(A2.tex, 'lounge', '#e6e3dc', 0.95))).renderOrder = 2;
       if (!geo.gold.empty) addTo('lounge', new THREE.Mesh(geo.gold.build(), textMat(A2.tex, 'lounge', '#f0d58a', 1.1))).renderOrder = 2;
       if (!geo.onair.empty) {
