@@ -16,9 +16,9 @@ import * as P from './plan.js';
 // <SCENE_FILES>
 export const SCENE_FILES = {
   garden: [
-    {url: "garden.glb", bytes: 111252},
-    {url: "garden_lm.webp", bytes: 127524, lmScale: 2.63255},
-    {url: "garden_night_lm.webp", bytes: 135610, lmScale: 0.79942, night: true},
+    {url: "garden.glb", bytes: 111012},
+    {url: "garden_lm.webp", bytes: 126274, lmScale: 2.64208},
+    {url: "garden_night_lm.webp", bytes: 125134, lmScale: 0.78615, night: true},
     {url: "tex/limestone.webp", bytes: 45862},
     {url: "tex/stone_panel.webp", bytes: 5126}
   ],
