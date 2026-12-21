@@ -9,6 +9,7 @@
 //   ex.prefetch(spaceId) → Promise · ex.setStars(n) · ex.myStar(n?) → 내 별 자리 {x,y,z} · ex.dispose()
 import { SLOTS, SPACES, SPACE_NAME, DOORS, packCluster, cells as gridCells } from './plan.js';
 import { ERAS as C_ERAS, SCENES as C_SCENES } from './content.js';
+import { wallOrder, groupText, buildTrophies } from './trophies.js';
 
 // ───────────────────────────── 계산(화면 없이) ─────────────────────────────
 export const STAR_CAP = 4096; // 별 자리 수(이보다 많으면 같은 자리를 다시 씀)
@@ -660,10 +661,21 @@ export function layoutExhibits(D) {
   const eralines = SLOTS.filter((s) => s.kind === 'eraline' && eraOf.has(s.era)).map((s) => ({ slot: s, era: eraOf.get(s.era) }));
   const plinths = SLOTS.filter((s) => s.kind === 'plinth' && eraOf.has(s.era)).map((s) => ({ slot: s, era: eraOf.get(s.era) }));
 
-  // 5) 빛의 벽 칸: 아래 줄 왼쪽부터 상(날짜 순) → 음악방송 1위(날짜 순) → 빈 칸
+  // 5) 빛의 벽 칸(12-22 '어워즈 별로 모아놓자'): 시상식별 묶음 — 최근 시상식부터 아래 줄 왼쪽, 한 줄 안에 붙여 · 같은 줄 묶음 사이 한 칸 비움 ·
+  //    안 들어가면 다음 줄 → 음악방송 1위(날짜 순)는 상 묶음 다음 줄부터 → 빈 칸. 묶음마다 시상식 이름판(이름 · 날짜, 묶음 폭 가운데 · 칸 아래 선반 앞)
   const cw = SLOTS.find((s) => s.kind === 'cellwall');
-  const items = [...D.AWARDS.map((a) => ({ type: 'award', ...a })), ...D.WINS.map((w) => ({ type: 'win', ...w }))];
-  const cellwall = cw ? { slot: cw, cells: gridCells(cw, items), items } : null;
+  let cellwall = null;
+  if (cw) {
+    const ord = wallOrder(D.AWARDS, D.WINS, cw.cols, cw.rows);
+    const cells = gridCells(cw, ord.items);
+    const groups = ord.groups.map((g) => {
+      const cs = g.cells.map((k) => cells[k]);
+      const a = cs[0];
+      const b = cs[cs.length - 1];
+      return { event: g.event, dates: g.dates, text: groupText(g.event, g.dates), cells: cs, row: a.row, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, a: a.a, y: a.y - cw.cell / 2, w: cs.length * cw.cell - cw.gap - 0.16 };
+    });
+    cellwall = { slot: cw, cells, items: ord.items.filter(Boolean), groups };
+  }
   const plaque = cw && D.TOTALS ? { x: cw.x + Math.sin(cw.a) * 2.4, z: cw.z + Math.cos(cw.a) * 2.4, a: cw.a, w: 2.6, h: 0.42, text: totalsLine(D.TOTALS) } : null;
 
   const pedestal = SLOTS.find((s) => s.kind === 'pedestal') || null;
@@ -1788,53 +1800,17 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     // 칸 틀 · 칸 뒤 빛 면은 공간 쪽(구운 판, 같은 자리 · 같은 깊이 0.36m)이 그림 — 여기서 또 그리면 겹쳐서 톱니처럼 깨짐.
     // 전시물은 칸 안의 것만: 트로피(+ 뒤의 작은 따뜻한 빛) · 1위 판 · 선반 앞 이름 글씨. 빈 칸은 아무것도 없이.
 
-    // 상: 작은 금빛 트로피(검은 받침 + 대 + 잔) — 칸마다 같은 모양(한 번에 그림)
+    // 상: 시상식마다 실물 사진을 따라 만든 트로피(trophies.js — 더팩트 · 코리아 그랜드 · 스포티비 · 아시아 아티스트 · MAMA · 케이 월드 드림 · 멜론),
+    // 사진이 없는 시상식은 예전 작은 금빛 트로피. 모두 한 덩어리(그리기 한 번) · 로고 · 이름판은 한 장의 그림(아틀라스)
     const awards = cw.cells.filter((c) => c.item && c.item.type === 'award');
     if (awards.length) {
-      const base = new THREE.CylinderGeometry(0.075, 0.085, 0.07, 24).translate(0, 0.035, 0);
-      const cup = new THREE.LatheGeometry(
-        [[0.0, 0.07], [0.05, 0.07], [0.05, 0.085], [0.016, 0.1], [0.013, 0.2], [0.03, 0.225], [0.075, 0.27], [0.095, 0.33], [0.098, 0.39], [0.09, 0.39], [0.0, 0.3]].map(([x, y]) => new THREE.Vector2(x, y)),
-        24,
-      );
-      const paintGeo = (g, hex) => {
-        const gg = g.index ? g.toNonIndexed() : g;
-        const c = C(hex);
-        const arr = new Float32Array(gg.getAttribute('position').count * 3);
-        for (let i = 0; i < arr.length; i += 3) {
-          arr[i] = c.r;
-          arr[i + 1] = c.g;
-          arr[i + 2] = c.b;
-        }
-        gg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-        gg.deleteAttribute('uv');
-        return gg;
-      };
-      const parts = [paintGeo(base, '#18181b'), paintGeo(cup, '#d4a95a')];
-      const merged = new THREE.BufferGeometry();
-      for (const name of ['position', 'normal', 'color']) {
-        const arrs = parts.map((p) => p.getAttribute(name).array);
-        const out = new Float32Array(arrs.reduce((n, a) => n + a.length, 0));
-        let o = 0;
-        for (const a of arrs) {
-          out.set(a, o);
-          o += a.length;
-        }
-        merged.setAttribute(name, new THREE.BufferAttribute(out, 3));
-      }
-      const tro = new THREE.InstancedMesh(own(merged), shadeMat(0.85, 'wall'), awards.length);
-      const m4 = new THREE.Matrix4();
-      const sc = new THREE.Matrix4();
-      awards.forEach((c, i) => {
-        const shelf = c.y - s.cell / 2 + g2 + 0.002;
-        const [x, y, z] = at(c, 0, shelf, WALL_N + CELL_D * 0.42);
-        m4.makeRotationY(c.a).setPosition(x, y, z);
-        sc.makeScale(1.25, 1.25, 1.25);
-        tro.setMatrixAt(i, m4.multiply(sc));
+      const list = awards.map((c) => {
+        const [x, y, z] = at(c, 0, c.y - s.cell / 2 + g2 + 0.002, WALL_N + CELL_D * 0.42);
+        return { award: c.item, x, y, z, a: c.a };
       });
-      tro.instanceMatrix.needsUpdate = true;
-      tro.computeBoundingSphere();
-      groups.wall.add(tro);
-      own(tro.material);
+      const tro = buildTrophies(THREE, { canvas, texOf, SANS, SERIF, fontJob, fontsOk: () => fontsOk, mobile: MOBILE, gain: gainOf('wall') }, list);
+      addTo('wall', tro.mesh);
+      shaders.push({ mat: tro.mesh.material, space: 'wall' });
       // 트로피 뒤 작은 따뜻한 빛(벽감 안을 은은히) — 블룸 문턱 아래, 아래에서 위로 아주 천천히 숨쉬는 물결(±2%)
       const tp = new Float32Array(awards.length * 3);
       const ty = new Float32Array(awards.length);
@@ -1888,6 +1864,19 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         plates.wallBox(c, -pw / 2, pw / 2, shelf, shelf + ph, WALL_N + CELL_D * 0.42 - 0.025, WALL_N + CELL_D * 0.42 + 0.025, { front: pf, top: pt, bottom: pf, left: ps, right: ps });
       }
       addTo('wall', new THREE.Mesh(plates.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
+    }
+    // 시상식 이름판(묶음마다, 12-22): 묶음 칸 아래 선반 앞에 얇고 짙은 판 — 윗줄 시상식 이름 · 날짜, 아랫줄 칸마다 상 이름(글씨는 아래 글 아틀라스).
+    // 판 위 끝은 선반 면보다 낮게(트로피 받침을 가리지 않음), 빛 · 테 없이 차분하게
+    if (cw.groups && cw.groups.length) {
+      const gp = new Geo();
+      const pf = lin('#17181e');
+      const pt = lin('#3a3d48');
+      const ps = lin('#24262e');
+      for (const g of cw.groups) {
+        g.plate = { y0: g.y - 0.078, y1: g.y + 0.034, n: WALL_N + CELL_D + 0.02 };
+        gp.wallBox({ x: g.x, z: g.z, a: g.a }, -g.w / 2, g.w / 2, g.plate.y0, g.plate.y1, WALL_N + CELL_D - 0.012, g.plate.n, { front: pf, top: pt, bottom: pf, left: ps, right: ps });
+      }
+      addTo('wall', new THREE.Mesh(gp.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
     }
     // 벽 앞 바닥 판(합계)
     if (lay.plaque) {
@@ -2047,23 +2036,38 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     const parts = [];
     if (cw) {
       const s = cw.slot;
+      // 시상식 이름판 글: 윗줄 시상식 이름 · 날짜(가운데), 아랫줄 칸마다 상 이름(그 칸 바로 아래)
+      for (const gr of cw.groups || []) {
+        if (!gr.plate) continue;
+        const W = gr.w * TPX * 1.5;
+        const per = (W / gr.w) * s.cell;
+        const n = gr.cells.length;
+        items.push({
+          w: W,
+          h: 0.046 * TPX * 1.5,
+          draw: (g, x, y, w, h) => {
+            g.textAlign = 'center';
+            fit(g, gr.text, 600, h * 0.7, SANS, w * 0.96, 6);
+            g.fillText(gr.text, x + w / 2, y + h * 0.76);
+          },
+        });
+        parts.push({ kind: 'gtitle', gr });
+        items.push({
+          w: W,
+          h: 0.04 * TPX * 1.5,
+          draw: (g, x, y, w, h) => {
+            g.textAlign = 'center';
+            gr.cells.forEach((c, i) => {
+              fit(g, c.item.name, 500, h * 0.68, SANS, Math.min(w * 0.96, per * 0.8), 6);
+              g.fillText(c.item.name, x + w / 2 + (i - (n - 1) / 2) * per, y + h * 0.74);
+            });
+          },
+        });
+        parts.push({ kind: 'gnames', gr });
+      }
       for (const c of cw.cells) {
         if (!c.item) continue;
-        if (c.item.type === 'award') {
-          const W = (s.cell - 0.12) * TPX * 1.6;
-          const H = 0.07 * TPX * 1.6;
-          const text = `${c.item.event} · ${c.item.date.slice(0, 4)}`;
-          items.push({
-            w: W,
-            h: H,
-            draw: (g, x, y, w, h) => {
-              g.textAlign = 'center';
-              fit(g, text, 500, h * 0.62, SANS, w * 0.96, 6);
-              g.fillText(text, x + w / 2, y + h * 0.74);
-            },
-          });
-          parts.push({ kind: 'award', c });
-        } else if (c.plate) {
+        if (c.plate) {
           const W = c.plate.w * TPX * 1.4;
           const H = c.plate.h * TPX * 1.4;
           const it = c.item;
@@ -2109,10 +2113,11 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     const gold = new Geo();
     const ink = new Geo();
     parts.forEach((p, i) => {
-      if (p.kind === 'award') {
-        const c = p.c;
-        const shelfY = c.y - cw.slot.cell / 2;
-        label.wallQuad(c, 0, shelfY, cw.slot.cell - 0.12, 0.07, WALL_N + CELL_D + 0.005, A.uv(i), [1, 1, 1, 1]);
+      if (p.kind === 'gtitle' || p.kind === 'gnames') {
+        const gr = p.gr;
+        const o = { x: gr.x, z: gr.z, a: gr.a };
+        if (p.kind === 'gtitle') gold.wallQuad(o, 0, gr.plate.y1 - 0.034, gr.w, 0.046, gr.plate.n + 0.002, A.uv(i), [1, 1, 1, 1]);
+        else label.wallQuad(o, 0, gr.plate.y0 + 0.033, gr.w, 0.04, gr.plate.n + 0.002, A.uv(i), [1, 1, 1, 1]);
       } else if (p.kind === 'win') {
         const c = p.c;
         gold.wallQuad(c, 0, c.plate.y, c.plate.w, c.plate.h, c.plate.n + 0.003, A.uv(i), [1, 1, 1, 1]);
