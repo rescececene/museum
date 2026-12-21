@@ -7,13 +7,13 @@
 //   ex.pickables  → plan.pickNear(ex.pickables, me) 로 고름 · ex.cardFor(p) → { tag, title, sub, lines[], image?, credit?, video?, color? }
 //   ex.update(dt, t, { x, z, space })  — 매 프레임(가까운 공간 사진 받기 · 별 반짝임 · 응원봉 숨쉬는 빛)
 //   ex.prefetch(spaceId) → Promise · ex.setStars(n) · ex.myStar(n?) → 내 별 자리 {x,y,z} · ex.dispose()
-import { SLOTS, SPACES, SPACE_NAME, packCluster, cells as gridCells, PEDESTAL, RAMP } from './plan.js';
+import { SLOTS, SPACES, SPACE_NAME, DOORS, packCluster, cells as gridCells } from './plan.js';
 import { ERAS as C_ERAS, SCENES as C_SCENES } from './content.js';
 
 // ───────────────────────────── 계산(화면 없이) ─────────────────────────────
 export const STAR_CAP = 4096; // 별 자리 수(이보다 많으면 같은 자리를 다시 씀)
 export const DOME = { x: 0, z: 26, r: 10.15, y0: 5.4, top: 9.0 }; // 1000일 방 돔(scene.js 임시 방과 같은 반타원) — scene.DOME 이 있으면 그걸 씀
-const BANNED = /연속|믿어\s?달라|믿어\s?줘/;
+const BANNED = /\uC5F0\uC18D|\uBBFF\uC5B4\s?\uB2EC\uB77C|\uBBFF\uC5B4\s?\uC918/; // 금지어 두 가지(1위 횟수 말 · 부탁하는 말) — 글자 그대로 안 적음(사이트 전체 검색에 안 걸리게)
 const KIND_RANK = { 공식사진: 0, 갤사진: 1, 무대: 2, 기사: 3, 뮤비: 4, 비하인드: 5 };
 const LOOK_COL = { floral: '#c9a3aa', sea: '#9fb9b8', bubbles: '#b7c9d3', rain: '#86a184', forest: '#9c6b7a', incense: '#8b7d70', night: '#b4a99d' }; // 임시값 색
 const SHOWS = ['더 쇼', '쇼! 음악중심', '음악중심', '인기가요', '쇼챔피언', '쇼 챔피언', '뮤직뱅크', '엠카운트다운', '엠카'];
@@ -416,7 +416,14 @@ export function starPos(i, dome = DOME) {
 export const visibleStars = (n, cap = STAR_CAP) => Math.max(0, Math.min(cap, Math.floor(Number(n) || 0)));
 
 // ───────────────────────────── 그리기(three.js) ─────────────────────────────
-const NEIGHBORS = { garden: ['story', 'wall', 'room1000', 'lounge'], story: ['wall', 'garden'], wall: ['story', 'garden'], room1000: ['garden'], lounge: ['garden'] };
+// 이웃 공간(문으로 이어진 곳) — walk.js neighbors 와 같은 규칙
+const NEIGHBORS = {};
+for (const d of DOORS) {
+  for (const [p, q] of [[d.a, d.b], [d.b, d.a]]) {
+    NEIGHBORS[p] = NEIGHBORS[p] || [];
+    if (!NEIGHBORS[p].includes(q)) NEIGHBORS[p].push(q);
+  }
+}
 const SERIF = '"Gowun Batang", serif';
 const SANS = '"Walk Sans", system-ui, sans-serif';
 
@@ -1446,7 +1453,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     if (!glassG.getAttribute('color')) {
       const n = glassG.getAttribute('position').count;
       const arr = new Float32Array(n * 3).fill(1);
-      const tc = C('#ffd9e5');
+      const tc = C('#ffbfd3');
       for (let i = 0; i < n; i++) {
         arr[i * 3] = tc.r;
         arr[i * 3 + 1] = tc.g;
@@ -1622,6 +1629,9 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         lastSpace = me.space;
         prefetch(me.space);
         for (const n of NEIGHBORS[me.space] || []) prefetch(n, true);
+        // 안 보이는 공간(이웃이 아닌 곳)의 전시물은 그리지 않음 — 공간 쪽(main)과 같은 규칙
+        const vis = new Set([me.space, ...(NEIGHBORS[me.space] || [])]);
+        for (const [id, g] of Object.entries(groups)) g.visible = vis.has(id);
       }
     }
     pump();
@@ -1647,8 +1657,8 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     starMat.uniforms.uTime.value = t;
     // 응원봉: 5.5초에 한 번 숨쉬듯
     const br = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5.5);
-    if (stick.core) stick.core.material.opacity = 0.32 + 0.3 * br;
-    if (stick.glass) stick.glass.material.uniforms.uEmit.value = 0.18 + 0.3 * br;
+    if (stick.core) stick.core.material.opacity = 0.22 + 0.22 * br;
+    if (stick.glass) stick.glass.material.uniforms.uEmit.value = 0.12 + 0.22 * br;
     if (stick.halo) {
       stick.halo.material.opacity = 0.3 + 0.32 * br;
       stick.halo.scale.setScalar(2.2 + 0.35 * br);
