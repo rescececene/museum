@@ -315,7 +315,7 @@ add({ id: 'aw-screen', kind: 'screen', space: 'lounge', ...onX(-30, 8, 'E'), w: 
 add({ id: 'sign-story', kind: 'sign', space: 'garden', to: 'story', ...onZ(-10.6, -12, 'S'), w: 1.6, h: 0.5, y: 2.6 });
 add({ id: 'sign-wall', kind: 'sign', space: 'garden', to: 'wall', ...onX(16, -3.9, 'W'), w: 1.6, h: 0.5, y: 2.6 });
 add({ id: 'sign-room1000', kind: 'sign', space: 'garden', to: 'room1000', ...onZ(3.9, 12, 'N'), w: 1.6, h: 0.5, y: 2.6 });
-add({ id: 'sign-lounge', kind: 'sign', space: 'garden', to: 'lounge', ...onX(-16, 5.1, 'E'), w: 1.6, h: 0.5, y: 2.6 });
+if (!DOORS.find((d) => d.b === 'lounge').closed) add({ id: 'sign-lounge', kind: 'sign', space: 'garden', to: 'lounge', ...onX(-16, 5.1, 'E'), w: 1.6, h: 0.5, y: 2.6 }); // 공사 중이면 이름판 없음(가림벽 글씨가 대신)
 
 // ── 사진 묶음 채우기: 줄마다 높이를 같게 맞춰 벽 구간 폭에 꽉(늘이기 없음, 비율 그대로) ──
 const GAP = 0.12;
