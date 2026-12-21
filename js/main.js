@@ -2,7 +2,7 @@
 // 순서: 그리기 준비(scene.setupRenderer) → 정원 먼저 불러 화면 시작 → 나머지 공간은 뒤에서 → 전시물 → 사람 · 조작 · 서버.
 import * as THREE from 'three';
 import { dayAt, dateOf } from './days.js';
-import { SPAWN, SPACE_NAME, POOL, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
+import { SPAWN, SPACE_NAME, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
 import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront } from './walk.js';
 import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW, floorGlowMaterial, floorGlowGeometry, setFloorGlow, stepFloorGlow } from './avatar.js';
 import { createWalkers } from './walkers.js';
@@ -993,11 +993,8 @@ function loop(now) {
     bloom.render();
   } else renderer.render(scene, camera);
   if (++soundTick % 20 === 0 && !MUTE) {
-    // 정원 물소리: 물에 가까울수록(정원 밖에선 없음)
-    const dx = Math.max(POOL.x0 - me.x, 0, me.x - POOL.x1);
-    const dz = Math.max(POOL.z0 - me.z, 0, me.z - POOL.z1);
-    const water = space === 'garden' ? Math.max(0.15, 1 - Math.hypot(dx, dz) / 16) : 0;
-    sound.setScene({ space, walking: me.moving, water });
+    // 정원: 잔잔한 바람 · 아주 가끔 풍경 소리(물은 12-21 없앰), 정원 밖에선 음악만
+    sound.setScene({ space, walking: me.moving, garden: space === 'garden' ? 1 : 0 });
   }
   frames++;
 }
