@@ -16,9 +16,11 @@ import * as P from './plan.js';
 // <SCENE_FILES>
 export const SCENE_FILES = {
   garden: [
-    {url: "garden.glb", bytes: 152028},
-    {url: "garden_lm.webp", bytes: 130682, lmScale: 3.51403},
-    {url: "garden_night_lm.webp", bytes: 142048, lmScale: 0.8646, night: true},
+    {url: "garden.glb", bytes: 207532},
+    {url: "garden_lm.webp", bytes: 134310, lmScale: 3.51328},
+    {url: "garden_lm_1k.webp", bytes: 63812, lmScale: 3.51328, lowres: true},
+    {url: "garden_night_lm.webp", bytes: 144924, lmScale: 0.85111, night: true},
+    {url: "garden_night_lm_1k.webp", bytes: 64978, lmScale: 0.85111, night: true, lowres: true},
     {url: "tex/fabric.webp", bytes: 6606},
     {url: "tex/limestone.webp", bytes: 45862},
     {url: "tex/stone_panel.webp", bytes: 5126},
@@ -27,12 +29,14 @@ export const SCENE_FILES = {
   story: [
     {url: "story.glb", bytes: 105512},
     {url: "story_lm.webp", bytes: 129242, lmScale: 2.71986},
+    {url: "story_lm_1k.webp", bytes: 51194, lmScale: 2.71986, lowres: true},
     {url: "tex/concrete.webp", bytes: 28024},
     {url: "tex/plaster_dark.webp", bytes: 16018}
   ],
   wall: [
     {url: "wall.glb", bytes: 65440},
     {url: "wall_lm.webp", bytes: 119832, lmScale: 2.1201},
+    {url: "wall_lm_1k.webp", bytes: 50060, lmScale: 2.1201, lowres: true},
     {url: "tex/granite.webp", bytes: 85044},
     {url: "tex/plaster_dark.webp", bytes: 16018}
   ],
@@ -63,6 +67,17 @@ export function isNight(date = new Date()) {
   return kst >= 19 || kst < 6;
 }
 export const NIGHT = isNight();
+
+// 휴대폰(작은 화면 · 손가락 · 메모리 4GB 이하): 빛 그림 1024 판 · 이방성 2 · 이야기 바닥 비침 끔. ?lm=2k · ?lm=1k 로 강제
+export const IS_PHONE = (() => {
+  if (QS.get('lm') === '2k') return false;
+  if (QS.get('lm') === '1k') return true;
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const small = Math.min(screen.width || 9999, screen.height || 9999) <= 820;
+  const mem = navigator.deviceMemory && navigator.deviceMemory <= 4;
+  return !!(coarse || small || mem);
+})();
 
 // 빛 번짐(블룸) 추천값 — 웹 화면 담당이 gfx.js 에서(UnrealBloom: 선형 HDR 값 기준 문턱)
 // 빛나는 면 밝기: 빛 상자 1.6 · 칸 벽 2.3~2.6 · 1000일 방 고리 3 · 쉼터 천장 판 3.5 · 정원 햇살 무늬 최대 ~2.3
@@ -132,18 +147,25 @@ function ensureRig() {
   applyMood(moodOf('garden'), 1);
 }
 
+const _mv = new THREE.Vector3();
+function moodCache(m) {
+  if (!m._c) {
+    const c = (v) => (Array.isArray(v) ? new THREE.Color(v[0], v[1], v[2]) : new THREE.Color(v));
+    m._c = { sky: c(m.sky), ground: c(m.ground), dir: c(m.dir), from: new THREE.Vector3(...m.from).normalize() };
+  }
+  return m._c;
+}
 function applyMood(m, k) {
-  const c = (v) => (Array.isArray(v) ? new THREE.Color(v[0], v[1], v[2]) : new THREE.Color(v));
-  rig.hemi.color.lerp(c(m.sky), k);
-  rig.hemi.groundColor.lerp(c(m.ground), k);
+  const mc = moodCache(m);
+  rig.hemi.color.lerp(mc.sky, k);
+  rig.hemi.groundColor.lerp(mc.ground, k);
   rig.hemi.intensity += (m.hemi - rig.hemi.intensity) * k;
-  rig.dir.color.lerp(c(m.dir), k);
+  rig.dir.color.lerp(mc.dir, k);
   rig.dir.intensity += (m.dirI - rig.dir.intensity) * k;
-  const v = new THREE.Vector3(...m.from).normalize();
-  const cur = rig.dir.position.clone().sub(rig.dir.target.position);
-  if (cur.lengthSq() < 1e-6) cur.copy(v);
-  cur.normalize().lerp(v, k).normalize();
-  rig.dir.position.copy(rig.dir.target.position).addScaledVector(cur, 30);
+  _mv.copy(rig.dir.position).sub(rig.dir.target.position);
+  if (_mv.lengthSq() < 1e-6) _mv.copy(mc.from);
+  _mv.normalize().lerp(mc.from, k).normalize();
+  rig.dir.position.copy(rig.dir.target.position).addScaledVector(_mv, 30);
 }
 
 export function moodLights(spaceId, scene) {
@@ -187,7 +209,7 @@ export async function loadSpace(id, scene) {
     for (const d of P.DOORS) if (d.closed && (d.a === 'garden' || d.b === 'garden')) addClosedDoor(group, d);
   }
   if (id === 'wall') addWallExtras(group);
-  if (id === 'story' && group.userData.baked) addStoryExtras(group);
+  if (id === 'story' && group.userData.baked && !IS_PHONE) addStoryExtras(group);
   loaded.set(id, group);
   if (scene) scene.add(group);
   return group;
@@ -242,6 +264,7 @@ const MATS = {
   g_bench: { tex: 'limestone', tint: [1.12, 1.15, 1.2] },
   g_cushion: { tex: 'fabric', tint: [3.1, 1.85, 2.3] },
   g_frame: { color: [0.7, 0.69, 0.67] },
+  g_inlay: { color: [0.43, 0.32, 0.3] },
   g_wood: { tex: 'wood_oak', tint: [1.05, 1.0, 0.95] },
   s_wall: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
   s_floor: { tex: 'concrete', tint: [0.6, 0.82, 1.24] },
@@ -289,7 +312,7 @@ function loadTex(url, srgb = true) {
         t.flipY = false;
         t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
         t.wrapS = t.wrapT = THREE.RepeatWrapping;
-        t.anisotropy = Math.min(8, _renderer ? _renderer.capabilities.getMaxAnisotropy() : 4);
+        t.anisotropy = Math.min(IS_PHONE ? 2 : 4, _renderer ? _renderer.capabilities.getMaxAnisotropy() : 4);
         res(t);
       },
       undefined,
@@ -303,8 +326,10 @@ function loadTex(url, srgb = true) {
 async function loadBaked(id, group) {
   const files = SCENE_FILES[id];
   const glbF = files.find((f) => f.url.endsWith('.glb'));
-  const lms = files.filter((f) => f.url.includes('_lm.'));
-  const lmF = (NIGHT && lms.find((f) => f.night)) || lms.find((f) => !f.night) || lms[0];
+  const lms = files.filter((f) => /_lm(_1k)?\.webp$/.test(f.url));
+  const wantNight = NIGHT && lms.some((f) => f.night);
+  const pool = lms.filter((f) => !!f.night === wantNight);
+  const lmF = (IS_PHONE && pool.find((f) => f.lowres)) || pool.find((f) => !f.lowres) || pool[0] || lms[0];
   group.userData.night = !!(lmF && lmF.night);
   group.userData.lmMats = [];
   group.userData.emit = {};
