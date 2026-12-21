@@ -16,11 +16,13 @@ import * as P from './plan.js';
 // <SCENE_FILES>
 export const SCENE_FILES = {
   garden: [
-    {url: "garden.glb", bytes: 111012},
-    {url: "garden_lm.webp", bytes: 126274, lmScale: 2.64208},
-    {url: "garden_night_lm.webp", bytes: 125134, lmScale: 0.78615, night: true},
+    {url: "garden.glb", bytes: 152028},
+    {url: "garden_lm.webp", bytes: 130682, lmScale: 3.51403},
+    {url: "garden_night_lm.webp", bytes: 142048, lmScale: 0.8646, night: true},
+    {url: "tex/fabric.webp", bytes: 6606},
     {url: "tex/limestone.webp", bytes: 45862},
-    {url: "tex/stone_panel.webp", bytes: 5126}
+    {url: "tex/stone_panel.webp", bytes: 5126},
+    {url: "tex/wood_oak.webp", bytes: 80000}
   ],
   story: [
     {url: "story.glb", bytes: 105512},
@@ -233,7 +235,11 @@ const MATS = {
   g_step: { tex: 'limestone', tint: [0.99, 1.03, 1.11] },
   g_rim: { tex: 'limestone', tint: [1.05, 1.09, 1.17] },
   g_basin: { tex: 'limestone', tint: [0.5, 0.8, 0.8] },
-  g_cube: { tex: 'stone_panel', tint: [1.0, 1.0, 1.0] },
+  g_rest: { tex: 'limestone', tint: [0.98, 1.02, 1.1] },
+  g_bench: { tex: 'limestone', tint: [1.12, 1.15, 1.2] },
+  g_cushion: { tex: 'fabric', tint: [3.1, 1.85, 2.3] },
+  g_frame: { color: [0.7, 0.69, 0.67] },
+  g_wood: { tex: 'wood_oak', tint: [1.05, 1.0, 0.95] },
   s_wall: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
   s_floor: { tex: 'concrete', tint: [0.6, 0.82, 1.24] },
   s_ceil: { color: [0.06, 0.058, 0.056] },
