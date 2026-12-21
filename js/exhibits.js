@@ -65,16 +65,18 @@ export function normalizeData(mods = {}) {
   else temp.push('pool');
   const AW = mods.aw && mods.aw.AW ? mods.aw.AW : { videos: [] };
   if (!(mods.aw && mods.aw.AW)) temp.push('annwj');
-  return { ERAS, DAYS, AWARDS, WINS, TOTALS, POOL, AW, temp };
+  const AWS = mods.awStory && Array.isArray(mods.awStory.VIDEOS) ? mods.awStory : null; // 안원잘부관 서사 자료(aw_story.js)
+  return { ERAS, DAYS, AWARDS, WINS, TOTALS, POOL, AW, AWS, temp };
 }
 
 export async function loadData() {
-  const [story, pool, aw] = await Promise.all([
+  const [story, pool, aw, awStory] = await Promise.all([
     import('./story.js').catch(() => null),
     import('./pool.js').catch(() => null),
     import('./annwj.js').catch(() => null),
+    import('./aw_story.js').catch(() => null),
   ]);
-  return normalizeData({ story, pool, aw });
+  return normalizeData({ story, pool, aw, awStory });
 }
 
 // 날짜 → 시대 id(첫 시대 전이면 null)
@@ -126,6 +128,109 @@ export function trackLines(era) {
     .map((t) => (t.lead ? `★ ${t.name}` : t.name));
 }
 export const trackHead = (era) => (era && era.album_kind) || '';
+
+// 구독자 수: 100000 → '10만', 392000 → '39만 2천'
+export function fmtSubs(n) {
+  n = Math.floor(Number(n) || 0);
+  const man = Math.floor(n / 1e4);
+  const chun = Math.floor((n % 1e4) / 1e3);
+  return man ? `${fmtN(man)}만${chun ? ` ${chun}천` : ''}` : fmtN(n);
+}
+const fmtPeriod = (p) => String(p || '').replace(/-/g, '.');
+// 안원잘부관: 큰 화면 슬라이드 · TV 16(2000만 · 1000만) · 장 6 · 본편 · 쇼츠 묶음(날짜 순, 하나도 빠짐없이) · 구석 4 · 구독자의 길 25 · 기념패 2
+export function layoutAw(D) {
+  const A = D.AWS;
+  if (!A) return null;
+  const S = (kind) => SLOTS.filter((s) => s.kind === kind);
+  const one = (id) => SLOTS.find((s) => s.id === id) || null;
+  const vById = new Map(A.VIDEOS.map((v) => [v.id, v]));
+  const dt = (v) => `${v.date} ${v.time || ''}`;
+  const byDT = (a, b) => (dt(a) < dt(b) ? -1 : dt(a) > dt(b) ? 1 : byId(a, b));
+  const mainsV = A.VIDEOS.filter((v) => v.kind !== 'short').sort(byDT);
+  const shortsV = A.VIDEOS.filter((v) => v.kind === 'short').sort(byDT);
+  const pack = (slot, vs, w, h) => (slot ? { slot, videos: vs, placed: packCluster(slot, vs.map((v) => ({ ...v, w, h }))) } : { slot: null, videos: vs, placed: [] });
+  const mains = pack(one('aw-mains'), mainsV, 16, 9);
+  const shorts = pack(one('aw-shorts'), shortsV, 9, 16);
+  const screen = one('aw-screen');
+  const chapters = S('aw-chapter')
+    .sort((a, b) => a.order - b.order)
+    .filter((s) => A.CHAPTERS[s.order])
+    .map((s) => ({ slot: s, ch: A.CHAPTERS[s.order], video: vById.get(A.CHAPTERS[s.order].rep) || null }));
+  const reached = (a, b) => (a.reached < b.reached ? -1 : a.reached > b.reached ? 1 : byId(a, b));
+  const tvItems = [...(A.TWENTYM || []).map((t) => ({ ...t, level: 2000 })), ...[...(A.TENM || [])].sort(reached).map((t) => ({ ...t, level: 1000 }))];
+  const sz = screen ? screen.z : 0;
+  const tvSlots = S('aw-tv').sort((a, b) => Math.abs(a.z - sz) - Math.abs(b.z - sz) || b.y - a.y || byId(a, b));
+  const tvs = tvSlots.slice(0, tvItems.length).map((s, i) => ({ slot: s, item: tvItems[i], video: vById.get(tvItems[i].id) || null }));
+  const ms = [...(A.MILESTONES || [])].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.subs - b.subs));
+  const rings = S('aw-ring')
+    .sort((a, b) => a.i - b.i)
+    .filter((s) => ms[s.i])
+    .map((s) => ({ slot: s, m: ms[s.i] }));
+  const plaques = S('aw-plaque')
+    .filter((s) => ms[s.ring])
+    .map((s) => ({ slot: s, m: ms[s.ring] }));
+  const corners = S('aw-corner').map((s) => ({ slot: s, what: s.what }));
+  // 큰 화면 슬라이드: 장마다 대표 영상(큰 그림) → 2000만 · 1000만 중 큰 그림 있는 것
+  const slides = [];
+  const addSlide = (id, big) => {
+    const v = vById.get(id);
+    if (v && big && !slides.some((x) => x.id === id)) slides.push({ id, big, title: v.title });
+  };
+  for (const c of A.CHAPTERS) addSlide(c.rep, c.rep_big || (vById.get(c.rep) || {}).big);
+  for (const t of tvItems) addSlide(t.id, (vById.get(t.id) || {}).big);
+  const pickables = [];
+  const short = (t, n = 14) => (String(t).length > n ? `${String(t).slice(0, n - 1)}…` : String(t));
+  if (screen) pickables.push({ id: 'aw-screen', kind: 'screen', aw: 'screen', space: screen.space, x: screen.x, z: screen.z, a: screen.a, y: screen.y, w: screen.w, h: screen.h, ref: true, label: '안원잘부' });
+  for (const c of [mains, shorts])
+    for (const q of c.placed) {
+      const v = vById.get(q.photo.id);
+      pickables.push({ id: `aw-v-${v.id}`, kind: 'photo', aw: 'video', space: c.slot.space, x: q.x, z: q.z, a: q.a, y: q.y, w: q.w, h: q.h, ref: true, label: short(v.title), v });
+    }
+  for (const t of tvs) pickables.push({ id: t.slot.id, kind: 'lightbox', aw: 'tv', space: t.slot.space, x: t.slot.x, z: t.slot.z, a: t.slot.a, y: t.slot.y, w: t.slot.w, h: t.slot.h, ref: true, label: `${t.item.level}만 영상`, item: t.item, v: t.video });
+  for (const c of chapters) pickables.push({ id: c.slot.id, kind: 'eraline', aw: 'chapter', space: c.slot.space, x: c.slot.x, z: c.slot.z, a: c.slot.a, y: c.slot.y, w: c.slot.w, h: c.slot.h, ref: true, label: short(c.ch.title), ch: c.ch, order: c.slot.order, v: c.video });
+  for (const c of corners) pickables.push({ id: c.slot.id, kind: 'eraline', aw: 'corner', what: c.what, space: c.slot.space, x: c.slot.x, z: c.slot.z, a: c.slot.a, y: c.slot.y, w: c.slot.w, h: c.slot.h, ref: true, label: { outing: '원이의 외식', tips: '원이의 팁', members: '멤버 소개', trivia: '여담' }[c.what] || '안원잘부' });
+  for (const r of rings) pickables.push({ id: r.slot.id, kind: 'plinth', aw: 'ring', space: r.slot.space, x: r.slot.x, z: r.slot.z, a: r.slot.a, y: 0, ref: true, label: `구독자 ${fmtSubs(r.m.subs)}`, m: r.m });
+  for (const p of plaques) pickables.push({ id: p.slot.id, kind: 'pedestal', aw: 'plaque', space: p.slot.space, x: p.slot.x, z: p.slot.z, a: p.slot.a, y: p.slot.h, ref: true, label: '기념패', m: p.m });
+  return { screen, slides, sign: one('aw-sign'), onair: one('aw-onair'), tvs, chapters, mains, shorts, corners, rings, plaques, pickables };
+}
+
+// 안원잘부관 카드 — 글은 aw_story.js 자료 그대로
+function awCard(p, D, opt) {
+  const A = D.AWS || {};
+  const asOf = A.AS_OF ? ` · ${fmtDate(A.AS_OF)} 기준` : '';
+  const vById = (id) => (A.VIDEOS || []).find((v) => v.id === id) || null;
+  const vcard = (v, tag) => ({ tag: tag || (v.kind === 'short' ? '안원잘부 쇼츠' : '안원잘부'), title: v.title, sub: `${fmtDate(v.date)} · 조회수 ${fmtViews(v.views)}회${asOf}`, lines: [v.guest ? `게스트 ${v.guest}` : ''], image: v.big || v.thumb, credit: '안원잘부 영상 화면', video: v.id });
+  if (p.aw === 'video') return vcard(p.v);
+  if (p.aw === 'screen') {
+    const v = vById(opt.slide) || vById(((A.CHAPTERS || [])[0] || {}).rep);
+    const c = v ? vcard(v, (A.CHANNEL && A.CHANNEL.short) || '안원잘부') : { title: (A.CHANNEL && A.CHANNEL.name) || '', lines: [] };
+    if (A.CHANNEL && A.CHANNEL.intro) c.lines = [...c.lines, A.CHANNEL.intro];
+    return c;
+  }
+  if (p.aw === 'tv') {
+    const t = p.item;
+    const v = p.v || {};
+    return { tag: `${t.level}만 명예의 전당`, title: t.title, sub: `${fmtDate(t.uploaded)} 공개 · ${fmtDate(t.reached)} ${t.level}만`, lines: [`${t.days}일 만에 조회수 ${t.level}만`], image: v.big || v.thumb, credit: '안원잘부 영상 화면', video: t.id };
+  }
+  if (p.aw === 'chapter') {
+    const v = p.v || {};
+    return { tag: `${(p.order ?? 0) + 1}장`, title: p.ch.title, sub: fmtPeriod(p.ch.period), lines: [p.ch.line], image: p.ch.rep_big || v.big || v.thumb, credit: '안원잘부 영상 화면', video: p.ch.rep };
+  }
+  if (p.aw === 'corner') {
+    const C = A.CORNERS || {};
+    if (p.what === 'trivia') return { tag: '안원잘부', title: '여담', lines: (A.TRIVIA || []).map((t) => t.text) };
+    if (p.what === 'members') {
+      const m = C.members || {};
+      const row = (x) => `${x.who}${x.tags && x.tags.length ? ` (${x.tags.join(' · ')})` : ''} · ${x.line}`;
+      return { tag: '안원잘부', title: '멤버 소개', lines: [m.s1_order ? `시즌1 · ${m.s1_order}` : '', ...(m.s1 || []).map((x) => `시즌1 · ${row(x)}`), ...(m.s2 || []).map((x) => `시즌2 · ${row(x)}`)] };
+    }
+    const c = C[p.what] || {};
+    return { tag: '안원잘부', title: c.title || '', lines: [c.line || '', ...(c.items || []).map((i) => [fmtDate(i.date), i.title, i.guest].filter(Boolean).join(' · '))] };
+  }
+  if (p.aw === 'ring') return { tag: '구독자의 길', title: `구독자 ${fmtSubs(p.m.subs)}`, sub: fmtDate(p.m.date), lines: [p.m.note || ''] };
+  if (p.aw === 'plaque') return { tag: '기념패', title: `구독자 ${fmtSubs(p.m.subs)}`, sub: fmtDate(p.m.date), lines: [] };
+  return { title: p.label || '', lines: [] };
+}
 
 export const totalsLine = (T) => `시상식 상 ${T.awards}개 · 음악방송 1위 통산 ${T.wins}회`;
 
@@ -322,7 +427,8 @@ export function layoutExhibits(D) {
 
   const pedestal = SLOTS.find((s) => s.kind === 'pedestal') || null;
   const scr = SLOTS.find((s) => s.kind === 'screen');
-  const screen = scr ? { slot: scr, tiles: screenTiles(scr, (D.AW.videos || []).slice(0, 12)) } : null;
+  const aw = layoutAw(D);
+  const screen = scr && !aw ? { slot: scr, tiles: screenTiles(scr, (D.AW.videos || []).slice(0, 12)) } : null;
   const signs = SLOTS.filter((s) => s.kind === 'sign' && SPACE_NAME[s.to]).map((s) => ({ slot: s, text: SPACE_NAME[s.to] }));
 
   // ── 보기 자리(plan.pickNear 용) ──
@@ -359,7 +465,8 @@ export function layoutExhibits(D) {
   if (pedestal) pickables.push({ id: pedestal.id, kind: 'pedestal', space: pedestal.space, x: pedestal.x, z: pedestal.z, a: pedestal.a, y: pedestal.base + pedestal.h, ref: true, label: '응원봉' });
   if (screen) for (const t of screen.tiles) pickables.push({ id: `aw-${t.video.id}`, kind: 'screen', space: screen.slot.space, x: t.x, z: t.z, a: t.a, y: t.y, w: t.w, h: t.h, ref: true, label: '안원잘부', video: t.video });
 
-  return { clusters, lightboxes, eralines, plinths, cellwall, plaque, pedestal, screen, signs, pickables };
+  if (aw) pickables.push(...aw.pickables);
+  return { clusters, lightboxes, eralines, plinths, cellwall, plaque, pedestal, screen, signs, pickables, aw };
 }
 
 // '보기' 카드 글: { tag, title, sub, lines[], image?, credit?, video?, color? } — 금지어가 든 줄은 뺌
@@ -373,7 +480,8 @@ export function makeCard(p, D, opt = {}) {
   };
   const itemLine = (it) => (it.type === 'award' ? `${fmtDate(it.date)} · ${it.event} · ${it.name}` : `${fmtDate(it.date)} · ${it.show} 1위 · ${it.song}`);
   let c;
-  if (p.kind === 'photo') c = photoCard(p.photo);
+  if (p.aw) c = awCard(p, D, opt);
+  else if (p.kind === 'photo') c = photoCard(p.photo);
   else if (p.kind === 'lightbox') {
     if (p.day) c = { tag: era ? era.title : '', title: p.day.title, sub: `${fmtDate(p.day.date)} · ${fmtN(p.day.day)}일째`, lines: [p.day.line], ...photoBits(p.photo), color };
     else if (p.award) c = { tag: '시상식', title: p.award.event, sub: fmtDate(p.award.date), lines: p.award.names.slice(), ...photoBits(p.photo) };
@@ -2115,6 +2223,416 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     }
   }
 
+  // ════════════════ 안원잘부관(서사관) — 방송 스튜디오 ════════════════
+  const aw = lay.aw;
+  const AWD = data.AWS;
+  let slideNow = null;
+  const awTick = { ringGeo: null, ringBase: [], ringCol: null, textGeo: null, textBase: [], onair: null, slide: null };
+  if (aw && AWD) {
+    const vById = new Map(AWD.VIDEOS.map((v) => [v.id, v]));
+    // 격자 아틀라스(영상 그림을 칸마다) — 받는 대로 한 장씩, 멀어지면 내려놓음
+    const gridPics = (space, x, z, list, cw, ch, cropTall, mat) => {
+      const n = Math.max(1, list.length);
+      const cols = Math.max(1, Math.min(n, Math.floor(2048 / cw)));
+      const rows = Math.ceil(n / cols);
+      const W = cols * cw;
+      const H = rows * ch;
+      const uv = (i) => {
+        const c = i % cols;
+        const r = Math.floor(i / cols);
+        return [(c * cw + 1) / W, 1 - ((r + 1) * ch - 1) / H, ((c + 1) * cw - 1) / W, 1 - (r * ch + 1) / H];
+      };
+      const held = { cv: null, tex: null };
+      addJob(
+        space,
+        x,
+        z,
+        async (j, gen) => {
+          const cv = canvas(W, H);
+          const g = ctx2d(cv);
+          held.cv = cv;
+          g.fillStyle = '#0d0d10';
+          g.fillRect(0, 0, W, H);
+          g.imageSmoothingQuality = 'high';
+          let timer = 0;
+          const flush = () => {
+            timer = 0;
+            if (j.gen !== gen || disposed) return;
+            if (!held.tex) {
+              held.tex = texOf(cv);
+              mat.map = held.tex;
+              mat.color.setScalar(0.96);
+              mat.needsUpdate = true;
+            } else held.tex.needsUpdate = true;
+          };
+          await Promise.all(
+            list.map(async (it, i) => {
+              if (!it || !it.src) return;
+              const im = await loadImageQ(it.src);
+              if (!im || j.gen !== gen) return;
+              const c = i % cols;
+              const r = Math.floor(i / cols);
+              if (cropTall) {
+                const sw = Math.min(im.naturalWidth, im.naturalHeight * (cw / ch));
+                g.drawImage(im, (im.naturalWidth - sw) / 2, 0, sw, im.naturalHeight, c * cw, r * ch, cw, ch);
+              } else g.drawImage(im, c * cw, r * ch, cw, ch);
+              if (!timer) timer = setTimeout(flush, held.tex ? 350 : 60);
+            }),
+          );
+          if (j.gen !== gen) return;
+          if (timer) clearTimeout(timer);
+          flush();
+        },
+        false,
+        () => {
+          dropTex(held.tex);
+          held.tex = null;
+          freeCanvas(held.cv);
+          held.cv = null;
+          mat.map = null;
+          mat.color.setScalar(0.07);
+          mat.needsUpdate = true;
+        },
+      );
+      return uv;
+    };
+    const picMat = (screenLike) => new THREE.MeshBasicMaterial({ color: new THREE.Color(0.07, 0.07, 0.07), toneMapped: !screenLike });
+    const frames = new Geo();
+    const dark = lin('#0c0c0f');
+    const edge = lin('#25252b');
+    const perf = new Geo();
+    // 1) 본편 · 쇼츠 묶음: 작은 필름 틀(검은 틀 + 위아래 구멍 줄) + 그림
+    const filmCluster = (c, cw, ch, cropTall) => {
+      if (!c.slot || !c.placed.length) return;
+      const s = c.slot;
+      const mat = picMat(false);
+      const uv = gridPics('lounge', s.x, s.z, c.placed.map((q) => ({ src: (vById.get(q.photo.id) || {}).thumb })), cw, ch, cropTall, mat);
+      const pics = new Geo();
+      c.placed.forEach((q, i) => {
+        const u = (q.x - s.x) * rx(s.a) + (q.z - s.z) * rz(s.a);
+        const T = 0.035;
+        const w2 = q.w / 2 + T;
+        const h2 = q.h / 2 + T;
+        const col = faces(dark, edge, lin('#3a3a42'), dark);
+        frames.wallBox(s, u - w2, u + w2, q.y + h2 - T, q.y + h2, WALL_N, 0.012, col);
+        frames.wallBox(s, u - w2, u + w2, q.y - h2, q.y - h2 + T, WALL_N, 0.012, col);
+        frames.wallBox(s, u - w2, u - w2 + T, q.y - h2 + T, q.y + h2 - T, WALL_N, 0.012, col);
+        frames.wallBox(s, u + w2 - T, u + w2, q.y - h2 + T, q.y + h2 - T, WALL_N, 0.012, col);
+        // 필름 구멍(위아래 틀에 작은 밝은 네모)
+        const nh = Math.max(3, Math.round((q.w + 2 * T) / 0.09));
+        for (let k = 0; k < nh; k++) {
+          const uu = u - w2 + ((k + 0.5) * (2 * w2)) / nh;
+          for (const yy of [q.y + h2 - T / 2, q.y - h2 + T / 2]) perf.wallQuad(s, uu, yy, 0.018, 0.012, 0.0125, undefined, lin('#8c8a86'));
+        }
+        pics.wallQuad(s, u, q.y, q.w, q.h, 0.009, uv(i), [1, 1, 1, 1]);
+      });
+      addTo('lounge', new THREE.Mesh(pics.build(), mat)).name = `aw:${s.id}`;
+    };
+    filmCluster(aw.mains, 320, 180, false);
+    filmCluster(aw.shorts, 102, 180, true);
+    // 2) 큰 화면: 그날의 대표 영상 그림이 천천히 바뀜(7초 · 1.2초에 걸쳐 겹쳐 바뀜)
+    if (aw.screen) {
+      const s = aw.screen;
+      frames.wallBox(s, -s.w / 2 - 0.06, s.w / 2 + 0.06, s.y - s.h / 2 - 0.06, s.y + s.h / 2 + 0.06, WALL_N, WALL_N + 0.07, faces(dark, edge, lin('#3a3a42'), dark));
+      const mk = (n) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.h), new THREE.MeshBasicMaterial({ color: 0x0b0b0d, toneMapped: false, transparent: true, depthWrite: false, opacity: n }));
+        const [x, y, z] = at(s, 0, s.y, WALL_N + 0.072);
+        m.position.set(x, y, z);
+        m.rotation.y = s.a;
+        own(m.geometry);
+        own(m.material);
+        groups.lounge.add(m);
+        return m;
+      };
+      awTick.slide = { a: mk(1), b: mk(0), top: null, idx: -1, clock: 99, fade: null, busy: false };
+      awTick.slide.top = awTick.slide.a;
+    }
+    // 3) TV 16 — 1000만 명예의 전당(2000만 하나 포함): 틀 + 그림 + 아래 띠 '1000만 · 달성 n일'
+    const tvMat = picMat(true);
+    const tvUv = gridPics('lounge', aw.screen ? aw.screen.x : -41, aw.screen ? aw.screen.z : 2, aw.tvs.map((t) => ({ src: (t.video || {}).thumb })), 320, 180, false, tvMat);
+    const tvPics = new Geo();
+    aw.tvs.forEach((t, i) => {
+      const s = t.slot;
+      frames.wallBox(s, -s.w / 2, s.w / 2, s.y - s.h / 2, s.y + s.h / 2, WALL_N, WALL_N + 0.07, faces(dark, edge, lin('#3a3a42'), dark));
+      const ph = s.h - 0.15;
+      tvPics.wallQuad(s, 0, s.y + s.h / 2 - 0.03 - ph / 2, (ph * 16) / 9, ph, WALL_N + 0.072, tvUv(i), [1, 1, 1, 1]);
+    });
+    if (aw.tvs.length) addTo('lounge', new THREE.Mesh(tvPics.build(), tvMat));
+    // 4) 장 6: 대표 영상 큰 그림 + 장 제목 · 기간 · 한 줄(벽 글씨)
+    const chMat = picMat(false);
+    const chUv = gridPics('lounge', -30, -9, aw.chapters.map((c) => ({ src: c.ch.rep_big || (c.video || {}).big || (c.video || {}).thumb })), 640, 360, false, chMat);
+    const chPics = new Geo();
+    aw.chapters.forEach((c, i) => {
+      const s = c.slot;
+      const pw = s.w * 0.86;
+      const ph = (pw * 9) / 16;
+      const py = s.y + s.h / 2 - ph / 2;
+      frames.wallBox(s, -pw / 2 - 0.03, pw / 2 + 0.03, py - ph / 2 - 0.03, py + ph / 2 + 0.03, WALL_N, 0.012, faces(dark, edge, lin('#3a3a42'), dark));
+      chPics.wallQuad(s, 0, py, pw, ph, 0.014, chUv(i), [1, 1, 1, 1]);
+      c.textTop = py - ph / 2 - 0.08;
+    });
+    if (aw.chapters.length) addTo('lounge', new THREE.Mesh(chPics.build(), chMat));
+    // 5) 구석 판 4: 어두운 판(글은 아래 글씨 아틀라스)
+    for (const c of aw.corners) {
+      const s = c.slot;
+      frames.wallBox(s, -s.w / 2, s.w / 2, s.y - s.h / 2, s.y + s.h / 2, WALL_N, WALL_N + 0.03, faces(lin('#17171c'), lin('#25252b'), lin('#34343b'), dark));
+    }
+    // 6) 기념패 2: 받침(구워짐) 위 작은 대 + 은 · 금 판(숫자와 날짜만)
+    for (const pq of aw.plaques) {
+      const s = pq.slot;
+      const gold = pq.m.subs >= 1000000;
+      const g = new THREE.BoxGeometry(0.46, 0.58, 0.03).toNonIndexed();
+      const col = C(gold ? '#d9b45a' : '#c9ccd4');
+      const arr = new Float32Array(g.getAttribute('position').count * 3);
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] = col.r;
+        arr[i + 1] = col.g;
+        arr[i + 2] = col.b;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+      const m = addTo('lounge', new THREE.Mesh(g, shadeMat(0.9, 'lounge')));
+      m.position.set(s.x, s.h + 0.34, s.z);
+      m.rotation.set(-0.22, s.a, 0, 'YXZ');
+      const stand = addTo('lounge', new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.14), shadeMat(0.2, 'lounge')));
+      stand.position.set(s.x, s.h + 0.025, s.z);
+      pq.plate = m;
+    }
+    if (!frames.empty) addTo('lounge', new THREE.Mesh(frames.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'lounge')));
+    if (!perf.empty) addTo('lounge', new THREE.Mesh(perf.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'lounge')));
+    // 7) 구독자의 길: 바닥 빛 고리(가까우면 밝게)
+    if (aw.rings.length) {
+      const S = 128;
+      const rc = canvas(S, S);
+      const rg = rc.getContext('2d');
+      const grd = rg.createRadialGradient(S / 2, S / 2, S * 0.3, S / 2, S / 2, S / 2);
+      grd.addColorStop(0, 'rgba(255,255,255,0)');
+      grd.addColorStop(0.55, 'rgba(255,255,255,1)');
+      grd.addColorStop(0.7, 'rgba(255,255,255,0.35)');
+      grd.addColorStop(1, 'rgba(255,255,255,0)');
+      rg.fillStyle = grd;
+      rg.fillRect(0, 0, S, S);
+      const ringTex = texOf(rc);
+      const rgeo = new Geo(true);
+      for (const r of aw.rings) {
+        const R0 = r.m.subs >= 1000000 && r.m.subs % 1000000 === 0 ? 0.5 : 0.36;
+        const { x, z } = r.slot;
+        const c = C(r.m.subs >= 1000000 ? '#ffd27a' : '#ffe9c4');
+        awTick.ringBase.push([c.r, c.g, c.b]);
+        rgeo.quad([x - R0, 0.008, z + R0], [x + R0, 0.008, z + R0], [x + R0, 0.008, z - R0], [x - R0, 0.008, z - R0], [0, 0, 1, 1], [c.r, c.g, c.b, 0.55]);
+      }
+      const rm = addTo('lounge', new THREE.Mesh(rgeo.build(), new THREE.MeshBasicMaterial({ map: ringTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false })));
+      rm.renderOrder = 2;
+      awTick.ringGeo = rm.geometry;
+    }
+    // 8) 글씨(한 장): 채널 이름 · 장 글 · TV 띠 · 고리 옆 바닥 글씨 · 기념패 · 구석 판 · ON AIR
+    const buildAwText = () => {
+      const items = [];
+      const parts = [];
+      const push = (it, part) => {
+        items.push(it);
+        parts.push(part);
+      };
+      const m = TPX;
+      if (aw.sign && AWD.CHANNEL) {
+        const s = aw.sign;
+        push({ w: s.w * m, h: s.h * m, draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          if ('letterSpacing' in g) g.letterSpacing = `${h * 0.04}px`;
+          fit(g, AWD.CHANNEL.name, 700, h * 0.5, SERIF, w * 0.96);
+          g.fillText(AWD.CHANNEL.name, x + w / 2, y + h * 0.66);
+          if ('letterSpacing' in g) g.letterSpacing = '0px';
+        } }, { k: 'cream', s, u: 0, y: s.y, w: s.w, h: s.h, n: WALL_N + 0.004 });
+      }
+      for (const c of aw.chapters) {
+        const s = c.slot;
+        const th = c.textTop - (s.y - s.h / 2) + 0.02;
+        push({ w: s.w * m, h: th * m, draw: (g, x, y, w) => {
+          g.textAlign = 'left';
+          g.fillStyle = 'rgb(160,160,160)';
+          g.font = `500 ${0.05 * m}px ${SANS}`;
+          g.fillText(`${c.slot.order + 1}장 · ${fmtPeriod(c.ch.period)}`, x + w * 0.07, y + 0.07 * m);
+          g.fillStyle = '#fff';
+          fit(g, c.ch.title, 700, 0.12 * m, SERIF, w * 0.86);
+          g.fillText(c.ch.title, x + w * 0.07, y + 0.22 * m);
+          g.fillStyle = 'rgb(220,220,220)';
+          g.font = `400 ${0.05 * m}px ${SANS}`;
+          wrap(g, c.ch.line, w * 0.86).slice(0, 3).forEach((ln, k) => g.fillText(ln, x + w * 0.07, y + (0.33 + k * 0.075) * m));
+        } }, { k: 'cream', s, u: 0, y: c.textTop - th / 2, w: s.w, h: th, n: WALL_N + 0.004 });
+      }
+      for (const t of aw.tvs) {
+        const s = t.slot;
+        const txt = `${t.item.level}만 · 달성 ${t.item.days}일`;
+        push({ w: s.w * m * 1.6, h: 0.09 * m * 1.6, draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          fit(g, txt, 600, h * 0.62, SANS, w * 0.9, 6);
+          g.fillText(txt, x + w / 2, y + h * 0.72);
+        } }, { k: t.item.level >= 2000 ? 'gold' : 'light', s, u: 0, y: s.y - s.h / 2 + 0.06, w: s.w * 0.9, h: 0.075, n: WALL_N + 0.073 });
+      }
+      for (const pq of aw.plaques) {
+        const txt = fmtSubs(pq.m.subs);
+        push({ w: 0.42 * m * 1.5, h: 0.5 * m * 1.5, draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          fit(g, txt, 700, h * 0.26, SERIF, w * 0.86);
+          g.fillText(txt, x + w / 2, y + h * 0.5);
+          g.font = `500 ${h * 0.08}px ${SANS}`;
+          g.fillText(fmtDate(pq.m.date), x + w / 2, y + h * 0.72);
+        } }, { k: 'plaque', pq });
+      }
+      for (const c of aw.corners) {
+        const s = c.slot;
+        const card = awCard({ aw: 'corner', what: c.what }, data, {});
+        push({ w: s.w * m, h: s.h * m, draw: (g, x, y, w, h) => {
+          const pad = w * 0.06;
+          g.textAlign = 'left';
+          g.fillStyle = '#fff';
+          fit(g, card.title, 700, 0.11 * m, SERIF, w - pad * 2);
+          g.fillText(card.title, x + pad, y + 0.17 * m);
+          // 줄이 많으면 글씨를 줄여 판 안에
+          const lines = card.lines.filter(Boolean);
+          let fs = 0.052 * m;
+          let rowsOut = [];
+          for (let k = 0; k < 6; k++) {
+            g.font = `400 ${fs}px ${SANS}`;
+            rowsOut = lines.flatMap((l) => wrap(g, l, w - pad * 2));
+            if (0.26 * m + rowsOut.length * fs * 1.35 < h - pad * 0.6) break;
+            fs *= 0.88;
+          }
+          g.fillStyle = 'rgb(222,222,222)';
+          rowsOut.forEach((ln, k) => g.fillText(ln, x + pad, y + 0.26 * m + (k + 0.8) * fs * 1.35));
+        } }, { k: 'light', s, u: 0, y: s.y, w: s.w, h: s.h, n: WALL_N + 0.032 });
+      }
+      for (const r of aw.rings) {
+        const txt = `${r.m.date.slice(5).replace('-', '.')} · ${fmtSubs(r.m.subs)}`;
+        push({ w: 0.9 * m, h: 0.16 * m, draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          fit(g, txt, 600, h * 0.62, SANS, w * 0.94, 6);
+          g.fillText(txt, x + w / 2, y + h * 0.72);
+        } }, { k: 'floor', r });
+      }
+      if (aw.onair) {
+        const s = aw.onair;
+        push({ w: s.w * m, h: s.h * m, draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          if ('letterSpacing' in g) g.letterSpacing = `${h * 0.08}px`;
+          fit(g, 'ON AIR', 800, h * 0.56, SANS, w * 0.86);
+          g.fillText('ON AIR', x + w / 2, y + h * 0.7);
+          if ('letterSpacing' in g) g.letterSpacing = '0px';
+        } }, { k: 'onair', s });
+      }
+      if (!items.length) return;
+      const A2 = textAtlas(items, 2048);
+      const geo = { cream: new Geo(), light: new Geo(), gold: new Geo(), plaque: new Geo(), onair: new Geo() };
+      const floorPos = [];
+      const floorUv = [];
+      parts.forEach((pt, i) => {
+        if (pt.k === 'plaque') {
+          const pl = pt.pq.plate;
+          const q = new THREE.PlaneGeometry(0.42, 0.5);
+          const [u0, v0, u1, v1] = A2.uv(i);
+          const uva = q.getAttribute('uv');
+          for (let k = 0; k < uva.count; k++) uva.setXY(k, uva.getX(k) ? u1 : u0, uva.getY(k) ? v1 : v0);
+          q.translate(0, 0, 0.0165);
+          q.applyMatrix4(pl.matrixWorld.compose(pl.position, pl.quaternion, pl.scale));
+          const tm = addTo('lounge', new THREE.Mesh(q, textMat(A2.tex, 'lounge', '#3a3226', 1)));
+          tm.renderOrder = 3;
+          return;
+        }
+        if (pt.k === 'floor') {
+          floorPos.push(pt.r);
+          floorUv.push(A2.uv(i));
+          return;
+        }
+        if (pt.k === 'onair') {
+          const s = pt.s;
+          const box = new Geo();
+          box.wallBox(s, -s.w / 2, s.w / 2, s.y - s.h / 2, s.y + s.h / 2, WALL_N, WALL_N + 0.08, faces(lin('#141416'), lin('#232327'), lin('#303036'), lin('#0c0c0e')));
+          addTo('garden', new THREE.Mesh(box.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'garden')));
+          geo.onair.wallQuad(s, 0, s.y, s.w, s.h, WALL_N + 0.082, A2.uv(i), [1, 1, 1, 1]);
+          return;
+        }
+        geo[pt.k].wallQuad(pt.s, pt.u, pt.y, pt.w, pt.h, pt.n, A2.uv(i), [1, 1, 1, 1]);
+      });
+      if (!geo.cream.empty) addTo('lounge', new THREE.Mesh(geo.cream.build(), textMat(A2.tex, 'lounge', '#f1e8d6', 1))).renderOrder = 2;
+      if (!geo.light.empty) addTo('lounge', new THREE.Mesh(geo.light.build(), textMat(A2.tex, 'lounge', '#e6e3dc', 0.95))).renderOrder = 2;
+      if (!geo.gold.empty) addTo('lounge', new THREE.Mesh(geo.gold.build(), textMat(A2.tex, 'lounge', '#f0d58a', 1.1))).renderOrder = 2;
+      if (!geo.onair.empty) {
+        const om = new THREE.MeshBasicMaterial({ alphaMap: A2.tex, transparent: true, depthWrite: false, color: C('#ff3a30').multiplyScalar(1.5), toneMapped: false });
+        addTo('garden', new THREE.Mesh(geo.onair.build(), om)).renderOrder = 2;
+        awTick.onair = om;
+      }
+      // 고리 옆 바닥 글씨(걸어가며 읽게: 글 위쪽 = 서쪽) — 가까우면 커짐
+      if (floorPos.length) {
+        const pos = new Float32Array(floorPos.length * 18);
+        const uvs = new Float32Array(floorPos.length * 12);
+        floorPos.forEach((r, k) => {
+          const [u0, v0, u1, v1] = floorUv[k];
+          uvs.set([u0, v0, u1, v0, u1, v1, u0, v0, u1, v1, u0, v1], k * 12);
+          awTick.textBase.push({ x: r.slot.x, z: r.slot.z - 0.88 });
+        });
+        const tg = new THREE.BufferGeometry();
+        tg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+        tg.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        const tm = addTo('lounge', new THREE.Mesh(tg, textMat(A2.tex, 'lounge', '#f6e6c4', 1.05)));
+        tm.frustumCulled = false;
+        tm.renderOrder = 3;
+        awTick.textGeo = tg;
+        placeFloorText(-99, -99);
+      }
+    };
+    addJob('lounge', -30, 2, async () => {
+      await Promise.race([fontJob, new Promise((r) => setTimeout(r, 2500))]);
+      if (!disposed) buildAwText();
+    }, true);
+    // ON AIR 글씨는 정원에서도 보여야 함
+    addJob('garden', -16, 9, async () => {}, true);
+  }
+  // 바닥 글씨: 사람이 가까우면 1.5배까지(걸으면 커지는 느낌)
+  function placeFloorText(px, pz) {
+    const tg = awTick.textGeo;
+    if (!tg) return;
+    const pos = tg.getAttribute('position');
+    const a = pos.array;
+    awTick.textBase.forEach((b, k) => {
+      const d = Math.hypot(px - b.x, pz - (b.z + 0.88));
+      const sc = 1 + 0.5 * Math.max(0, Math.min(1, 1 - d / 2.4));
+      const w = 0.45 * sc; // 글 폭 반(남북)
+      const h = 0.08 * sc; // 글 높이 반(동서)
+      const y = 0.012;
+      // bl, br, tr, tl — 오른쪽 = 북(−z), 위 = 서(−x)
+      const bl = [b.x + h, y, b.z + w];
+      const br = [b.x + h, y, b.z - w];
+      const tr = [b.x - h, y, b.z - w];
+      const tl = [b.x - h, y, b.z + w];
+      a.set([...bl, ...br, ...tr, ...bl, ...tr, ...tl], k * 18);
+    });
+    pos.needsUpdate = true;
+  }
+  async function nextSlide() {
+    const sl = awTick.slide;
+    if (!sl || sl.busy || !aw || !aw.slides.length) return;
+    sl.busy = true;
+    const k = (sl.idx + 1) % aw.slides.length;
+    const im = await loadImageQ(aw.slides[k].big);
+    sl.busy = false;
+    if (!im || disposed) return;
+    const tex = own(new THREE.Texture(im));
+    tex.colorSpace = SRGB;
+    tex.anisotropy = ANISO;
+    tex.needsUpdate = true;
+    const inc = sl.top === sl.a ? sl.b : sl.a;
+    dropTex(inc.material.map);
+    inc.material.map = tex;
+    inc.material.color.setScalar(0.95);
+    inc.material.opacity = 0;
+    inc.material.needsUpdate = true;
+    inc.renderOrder = 3;
+    sl.top.renderOrder = 2;
+    sl.fade = { inc, out: sl.top, v: 0 };
+    sl.top = inc;
+    sl.idx = k;
+    slideNow = aw.slides[k].id;
+  }
+
   // ════════════════ 매 프레임 ════════════════
   let lastSpace = null;
   let gainClock = 0;
@@ -2187,6 +2705,39 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       if (pa) pa.needsUpdate = true;
     }
     if (groups.room1000.visible) stepShoot(t);
+    // 안원잘부관: 큰 화면 슬라이드 · 바닥 고리 · 글씨 · ON AIR
+    if (awTick.slide && groups.lounge.visible) {
+      const sl = awTick.slide;
+      sl.clock += dt;
+      if (sl.clock > 7) {
+        sl.clock = 0;
+        nextSlide();
+      }
+      if (sl.fade) {
+        sl.fade.v = Math.min(1, sl.fade.v + dt / 1.2);
+        sl.fade.inc.material.opacity = sl.fade.v;
+        if (sl.fade.v >= 1) {
+          dropTex(sl.fade.out.material.map);
+          sl.fade.out.material.map = null;
+          sl.fade.out.material.opacity = 0;
+          sl.fade.out.material.needsUpdate = true;
+          sl.fade = null;
+        }
+      }
+    }
+    if (awTick.ringGeo && groups.lounge.visible && aw) {
+      const ca = awTick.ringGeo.getAttribute('color');
+      aw.rings.forEach((r, k) => {
+        const d = Math.hypot(me.x - r.slot.x, me.z - r.slot.z);
+        const near = Math.max(0, Math.min(1, 1 - d / 2.4));
+        const breath = 0.5 + 0.5 * Math.sin(t * 1.1 - k * 0.35);
+        const a = 0.38 + 0.2 * breath + 0.5 * near;
+        for (let v = k * 6; v < k * 6 + 6; v++) ca.setW(v, a);
+      });
+      ca.needsUpdate = true;
+      placeFloorText(me.x, me.z);
+    }
+    if (awTick.onair) awTick.onair.color.setRGB(1, 0.23, 0.19).multiplyScalar(1.3 + 0.25 * Math.sin(t * 2.2));
     // 내 별
     if (mineT >= 0) {
       mineT += dt;
@@ -2197,7 +2748,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   }
 
   function cardFor(p) {
-    return makeCard(p, data, { stars: totalStars });
+    return makeCard(p, data, { stars: totalStars, slide: slideNow });
   }
 
   function dispose() {
