@@ -431,6 +431,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const SRGB = THREE.SRGBColorSpace;
   const C = (hex) => new THREE.Color(hex);
 
+  let disposed = false;
   const groups = {};
   for (const s of SPACES) {
     const g = new THREE.Group();
@@ -771,20 +772,27 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   };
   const shaders = [];
 
-  // ── 일거리(사진 받기): 공간마다, 가까운 것부터 ──
-  const jobs = []; // { space, x, z, run, state }
+  // ── 일거리(사진 받기): 지금 공간은 전부, 이웃 공간은 가까운(NEAR m 안) 것만 — 가까운 것부터 ──
+  const jobs = []; // { space, x, z, run, state, text }
   let running = 0;
   const MAX_RUN = MOBILE ? 2 : 4;
+  const NEAR = 20;
   let me = { x: 0, z: 8, space: 'garden' };
-  const wanted = new Set();
+  const wanted = new Map(); // space → 'all' | 'near'
   const spaceDone = new Map(); // space → Promise
-  const addJob = (space, x, z, run) => jobs.push({ space, x, z, run, state: 0 });
+  const addJob = (space, x, z, run, text = false) => jobs.push({ space, x, z, run, state: 0, text });
+  const eligible = (j) => {
+    const w = wanted.get(j.space);
+    if (!w) return false;
+    if (w === 'all' || j.space === me.space || j.text) return true;
+    return Math.hypot(j.x - me.x, j.z - me.z) < NEAR;
+  };
   function pump() {
     while (running < MAX_RUN) {
       let best = null;
       let bs = Infinity;
       for (const j of jobs) {
-        if (j.state || !wanted.has(j.space)) continue;
+        if (j.state || !eligible(j)) continue;
         const s = (j.space === me.space ? 0 : 1000) + Math.hypot(j.x - me.x, j.z - me.z);
         if (s < bs) {
           bs = s;
@@ -804,9 +812,15 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         });
     }
   }
-  function prefetch(space) {
+  // 그 공간 사진을 모두 받음(다 오면 풀리는 Promise). near = true 면 가까운 것만(update 가 이웃 공간에 씀)
+  function prefetch(space, near = false) {
     if (!groups[space]) return Promise.resolve();
-    wanted.add(space);
+    if (near) {
+      if (!wanted.has(space)) wanted.set(space, 'near');
+      pump();
+      return Promise.resolve();
+    }
+    wanted.set(space, 'all');
     pump();
     if (!spaceDone.has(space)) {
       spaceDone.set(
@@ -1385,19 +1399,30 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const textBuilt = new Set();
   const textFor = { story: buildStoryText, wall: buildWallText, garden: buildGardenText };
   for (const sp of Object.keys(textFor))
-    addJob(sp, 0, 0, async () => {
-      if (textBuilt.has(sp)) return;
-      textBuilt.add(sp);
-      await Promise.race([fontJob, new Promise((r) => setTimeout(r, 2500))]);
-      if (!disposed) textFor[sp]();
-    });
+    addJob(
+      sp,
+      0,
+      0,
+      async () => {
+        if (textBuilt.has(sp)) return;
+        textBuilt.add(sp);
+        await Promise.race([fontJob, new Promise((r) => setTimeout(r, 2500))]);
+        if (!disposed) textFor[sp]();
+      },
+      true,
+    );
 
   // ════════════════ 1000일 방 ════════════════
   // 응원봉(공식 응원봉 V2 모양 — avatar.js 모양을 크게): 흰 손잡이 · 맑은 향수병 몸통 · 분홍 꽃 뚜껑, 숨쉬듯 빛남
   const ped = lay.pedestal;
   const stick = { core: null, halo: null, pool: null, glass: null };
-  if (ped && AV && AV.avatarParts) {
-    const parts = AV.avatarParts();
+  let parts = null;
+  try {
+    parts = ped && AV && AV.avatarParts ? AV.avatarParts() : null;
+  } catch (e) {
+    console.warn('[exhibits] 응원봉 모양을 못 만듦', e);
+  }
+  if (parts && parts.frame && parts.glass && parts.core) {
     const box = new THREE.Box3().setFromBufferAttribute(parts.frame.getAttribute('position'));
     box.union(new THREE.Box3().setFromBufferAttribute(parts.glass.getAttribute('position')));
     const SCALE = 1.3 / Math.max(0.05, box.max.y - box.min.y); // 받침 위 1.3m(사람 키쯤 — 사유의 방 불상처럼)
@@ -1587,7 +1612,6 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   }
 
   // ════════════════ 매 프레임 ════════════════
-  let disposed = false;
   let lastSpace = null;
   let gainClock = 0;
   function update(dt = 0.016, t = 0, who = null) {
@@ -1597,7 +1621,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       if (me.space && me.space !== lastSpace) {
         lastSpace = me.space;
         prefetch(me.space);
-        for (const n of NEIGHBORS[me.space] || []) prefetch(n);
+        for (const n of NEIGHBORS[me.space] || []) prefetch(n, true);
       }
     }
     pump();
@@ -1668,6 +1692,15 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     cardFor,
     dispose,
     // 시험 · 미리보기용
+    status: () => {
+      const out = {};
+      for (const j of jobs) {
+        const o = (out[j.space] ||= { done: 0, total: 0 });
+        o.total++;
+        if (j.state === 2) o.done++;
+      }
+      return out;
+    },
     data,
     layout: lay,
     groups,
