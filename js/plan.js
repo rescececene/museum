@@ -178,8 +178,10 @@ function depthIn(x, z) {
   }
   return d;
 }
+export const MAX_RISE = 0.5; // 한 걸음에 오르내릴 수 있는 높이(계단 한 단 0.45) — 계단 옆면 · 낭떠러지는 못 넘음
 function canStep(p, x, z) {
   if (!insideFloor(x, z, BODY)) return false;
+  if (Math.abs(heightAt(x, z) - heightAt(p.x, p.z)) > MAX_RISE) return false;
   if (!blocked(x, z)) return true;
   // 이미 막이 안(벤치 · 소파에 앉았던 자리)이면 덜 깊어지는 걸음은 됨
   return depthIn(x, z) < depthIn(p.x, p.z) - 1e-9;
