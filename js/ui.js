@@ -1,30 +1,20 @@
-// 화면 위 글과 버튼 — 들어오기 · 방 이름 · 함께 관람 수 · 조이스틱 · 행동 · 액자 보기 · 시향지 카드 · 1000일 홀 · 그림 창
-import { dateOf } from './days.js';
-import { ROOM_NAME } from './plan.js';
-import { fmtViews } from './boards.js';
-
+// 화면 위 글과 버튼 — 글씨는 최소: 공간 이름(들어갈 때 잠깐) · 가까운 전시물 '보기' · 카드 · 1000일 방 불빛 버튼.
+// 그 밖엔 소리 버튼 · 조이스틱 · 행동(인사 · 앉기 · 박수)만.
 const $ = (sel) => document.querySelector(sel);
 const fmt = (n) => Number(n).toLocaleString('ko-KR');
-const isoToKo = (iso) => {
-  const [y, m, d] = iso.split('.').map(Number);
-  return `${y}. ${m}. ${d}.`;
-};
 
-const SPEAKER = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+const SPEAKER = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
   <path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>
-  <path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.6 8.6 0 0 1 0 12" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round"/>
-  <path class="x" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>`;
-
-export { ROOM_NAME };
+  <path class="w" d="M16 8.5a5 5 0 0 1 0 7M18.6 6a8.6 8.6 0 0 1 0 12" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <path class="x" d="M16.5 9.5l5 5M21.5 9.5l-5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>`;
 
 export function build() {
   document.body.insertAdjacentHTML(
     'beforeend',
     `<div id="hud" hidden>
       <button id="snd" class="icon" type="button" aria-label="소리 끄기">${SPEAKER}</button>
-      <div id="date"><b></b><span></span></div>
-      <div id="together" hidden></div>
     </div>
+    <div id="place" aria-live="polite"><span></span></div>
     <div id="hint" hidden></div>
     <div id="joy" hidden><div class="knob"></div></div>
     <div id="emotes" hidden>
@@ -35,13 +25,12 @@ export function build() {
     <button id="near" class="main" type="button" hidden></button>
     <section id="card" hidden>
       <div class="strip">
-        <p class="scent"></p>
+        <p class="tag"></p>
         <p class="when"></p>
         <h2></h2>
         <p class="line"></p>
         <img class="photo" alt="" hidden>
         <p class="credit" hidden></p>
-        <div class="nav" hidden><button id="prevBtn" class="ghost dark" type="button">이전</button><span class="pos"></span><button id="nextBtn" class="ghost dark" type="button">다음</button></div>
         <div class="video" hidden></div>
         <div class="row">
           <button id="vidBtn" class="ghost dark" type="button" hidden>영상 보기</button>
@@ -54,26 +43,21 @@ export function build() {
       <p class="lead">데뷔 첫날부터 오늘까지, 1000일의 장면을 천천히 둘러봐요.</p>
       <p class="stats" hidden></p>
       <div class="btns"></div>
+      <div class="load" hidden><i></i></div>
     </section>
-    <section id="summit" hidden>
-      <div class="head">
-        <h2>1000일 홀</h2>
-        <p class="count" hidden></p>
+    <section id="lightPanel" hidden>
+      <p class="result" hidden></p>
+      <p class="msg" hidden></p>
+      <div class="btns">
+        <button id="lightBtn" class="main" type="button">내 불빛 켜기</button>
+        <button id="saveBtn" class="ghost" type="button" hidden>그림 저장</button>
+        <button id="copyBtn" class="ghost" type="button" hidden>그림 복사</button>
       </div>
-      <div class="foot">
-        <p class="result" hidden></p>
-        <p class="msg" hidden></p>
-        <div class="btns">
-          <button id="lightBtn" class="main" type="button">내 불빛 켜기</button>
-          <button id="saveBtn" class="ghost" type="button">그림 저장</button>
-          <button id="copyBtn" class="ghost" type="button" hidden>그림 복사</button>
-        </div>
-        <p class="next" hidden></p>
-      </div>
+      <p class="count" hidden></p>
     </section>
     <section id="share" hidden>
       <div class="box">
-        <img alt="1000일 홀 그림">
+        <img alt="1000일 방 그림">
         <p>길게 눌러 저장하거나 아래 버튼을 눌러 주세요</p>
         <div class="btns">
           <a id="dlBtn" class="main" download="리센느향기박물관.png">내려받기</a>
@@ -84,6 +68,7 @@ export function build() {
   );
 }
 
+// ── 들어오기 ──────────────────────────────────────────────────
 export function entryButtons(list) {
   const box = $('#entry .btns');
   box.innerHTML = '';
@@ -108,6 +93,13 @@ export function entryStats(s) {
   el.hidden = false;
 }
 
+// 첫 공간(정원)을 받는 동안 가는 띠. frac 이 null 이면 숨김
+export function entryLoading(frac) {
+  const el = $('#entry .load');
+  el.hidden = frac == null;
+  if (frac != null) el.firstElementChild.style.width = `${Math.round(Math.min(1, Math.max(0.04, frac)) * 100)}%`;
+}
+
 export function hideEntry() {
   $('#entry').hidden = true;
   $('#hud').hidden = false;
@@ -115,21 +107,19 @@ export function hideEntry() {
   $('#emotes').hidden = false;
 }
 
-let shownRoom = '';
-export function setRoom(room, today) {
-  if (room === shownRoom || !room) return;
-  shownRoom = room;
-  $('#date b').textContent = ROOM_NAME[room] || '';
-  $('#date span').textContent = `${dateOf(today)} · 데뷔 ${fmt(today)}일째`;
+// ── 공간 이름: 들어갈 때 잠깐 ───────────────────────────────────
+let placeTimer = null;
+export function placeName(name, ms = 2600) {
+  const el = $('#place');
+  if (!name) return;
+  el.firstElementChild.textContent = name;
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+  clearTimeout(placeTimer);
+  placeTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
-
-export function setTogether(n) {
-  const el = $('#together');
-  if (n >= 2) {
-    el.textContent = `함께 관람 중 ${fmt(n)}명`;
-    el.hidden = false;
-  } else el.hidden = true;
-}
+export const placeShown = () => $('#place').classList.contains('on');
 
 export function setSoundIcon(on) {
   const b = $('#snd');
@@ -162,111 +152,88 @@ export function nearButton(label) {
   b.hidden = false;
 }
 
-function cardBase({ scent, when, title, line }) {
-  $('#card .scent').textContent = scent || '';
-  $('#card .when').textContent = when || '';
-  $('#card .when').hidden = !when;
-  $('#card h2').textContent = title || '';
-  $('#card .line').textContent = line || '';
-  $('#card .line').hidden = !line;
-  $('#card .photo').hidden = true;
-  $('#card .credit').hidden = true;
-  $('#card .nav').hidden = true;
-  $('#card .line').classList.remove('lines');
-  $('#vidBtn').hidden = true;
+// ── 카드(시향지 모양) ─────────────────────────────────────────
+// card: { tag, when, title, line | lines[], img: {src, alt}, credit, yt }
+export function showCard(card) {
+  const c = card || {};
+  $('#card .tag').textContent = c.tag || '';
+  $('#card .tag').hidden = !c.tag;
+  $('#card .when').textContent = c.when || '';
+  $('#card .when').hidden = !c.when;
+  $('#card h2').textContent = c.title || '';
+  $('#card h2').hidden = !c.title;
+  const line = $('#card .line');
+  const lines = Array.isArray(c.lines) && c.lines.length ? c.lines : null;
+  line.textContent = lines ? lines.join('\n') : c.line || '';
+  line.classList.toggle('lines', !!lines);
+  line.hidden = !line.textContent;
+  const img = $('#card .photo');
+  if (c.img && c.img.src) {
+    img.src = c.img.src;
+    img.alt = c.img.alt || c.title || '리센느 사진';
+    img.hidden = false;
+  } else {
+    img.removeAttribute('src');
+    img.hidden = true;
+  }
+  const cr = $('#card .credit');
+  cr.textContent = c.credit || '';
+  cr.hidden = !c.credit;
+  $('#vidBtn').hidden = !c.yt;
   $('#card').hidden = false;
   $('#near').hidden = true;
   document.body.classList.add('cardopen');
 }
 
-export function showCard({ scene, era, day }) {
-  cardBase({
-    scent: era ? (era.scent ? `${era.scent} · ${era.album}` : era.album) : '',
-    when: `${dateOf(day)} · ${fmt(day)}일째`,
-    title: scene.title,
-    line: scene.line,
-  });
-  $('#vidBtn').hidden = !scene.yt;
-}
-
-// nav: 사진관에서 { i, n } — 이전 · 다음으로 넘겨 봄
-export function showPhoto(p, nav) {
-  cardBase({ scent: '', when: p.caption || '', title: '', line: '' });
-  if (nav) {
-    $('#card .nav').hidden = false;
-    $('#card .nav .pos').textContent = `${nav.i + 1} / ${nav.n}`;
-  }
-  $('#card h2').hidden = true;
-  const img = $('#card .photo');
-  img.src = p.src;
-  img.alt = p.caption || '리센느 사진';
-  img.hidden = false;
-  const cr = $('#card .credit');
-  cr.textContent = p.credit || '';
-  cr.hidden = !p.credit;
-}
-
-// 안원잘부관 영상: 제목 · 날짜 · 조회수(받은 날 기준) + [영상 보기]
-export function showVideo(v, fetched) {
-  cardBase({ scent: '안원잘부', when: `${v.date} · 조회수 ${fmtViews(v.views)} 회${fetched ? ` · ${fetched} 기준` : ''}`, title: v.title, line: '' });
-  $('#vidBtn').hidden = false;
-}
-
-// 글판: 제목 · 작은 글 · 줄마다 한 줄씩
-export function showBoard(bt) {
-  cardBase({ scent: '', when: bt.sub || '', title: bt.title, line: (bt.lines || []).join('\n') });
-  $('#card .line').classList.add('lines');
-}
-
-export function showBottle(era, titles) {
-  cardBase({ scent: era.album, when: '', title: era.scent || era.album, line: titles.join(' · ') });
-}
-
 export function hideCard() {
   $('#card').hidden = true;
-  $('#card h2').hidden = false;
   document.body.classList.remove('cardopen');
 }
 
-export function videoBox() {
-  return $('#card .video');
-}
-
-export function cardOpen() {
-  return !$('#card').hidden;
-}
-
-// 1000일 홀: 들어오면 위에 제목 · 별 수, 아래에 불빛 버튼
-export function hallPanel(show, { total, next } = {}) {
-  $('#summit').hidden = !show;
-  document.body.classList.toggle('inhall', !!show);
-  if (!show) return;
-  setHallCount(total);
-  const nx = $('#summit .next');
-  if (next) {
-    nx.textContent = `다음 장면 · ${next.title} ${isoToKo(next.date)}`;
-    nx.hidden = false;
-  }
-}
-
-export function setHallCount(total) {
-  const el = $('#summit .count');
-  if (Number.isFinite(total) && total > 0) {
-    el.textContent = `천장의 별은 지금까지 다녀간 리마인이에요 · ${fmt(total)}명`;
-    el.hidden = false;
-  } else if (Number.isFinite(total)) {
-    el.textContent = '천장의 별은 지금까지 다녀간 리마인이에요';
-    el.hidden = false;
-  } else el.hidden = true;
-}
+export const videoBox = () => $('#card .video');
+export const cardOpen = () => !$('#card').hidden;
 
 // 향 이름 + '향'(이미 '향'으로 끝나면 그대로 — '비누향 향' 막기)
 export const scentName = (s) => (!s ? '' : /향$/.test(s) ? s : `${s} 향`);
 
+// 카드를 열면 그 시절 향 색이 화면 가장자리부터 번졌다가 사라짐(color: '#rrggbb')
+let washTimer = null;
+export function scentWash(color) {
+  let el = $('#wash');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'wash';
+    document.body.insertBefore(el, document.getElementById('hud'));
+  }
+  const m = /^#?([0-9a-f]{6})$/i.exec(color || '');
+  const v = m ? parseInt(m[1], 16) : 0xd8c8a8;
+  el.style.setProperty('--c', `${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}`);
+  el.classList.remove('on');
+  void el.offsetWidth;
+  el.classList.add('on');
+  clearTimeout(washTimer);
+  washTimer = setTimeout(() => el.classList.remove('on'), 2600);
+}
+
+// ── 1000일 방: 내 불빛 켜기 ─────────────────────────────────────
+export function lightPanel(show, { total } = {}) {
+  $('#lightPanel').hidden = !show;
+  document.body.classList.toggle('inroom', !!show);
+  if (show) setStarCount(total);
+}
+
+export function setStarCount(total) {
+  const el = $('#lightPanel .count');
+  if (Number.isFinite(total) && total > 0) {
+    el.textContent = `천장의 작은 빛은 다녀간 리마인이에요 · ${fmt(total)}명`;
+    el.hidden = false;
+  } else el.hidden = true;
+}
+
 // 서버가 번호를 못 준 까닭(why) → 사람이 읽는 말
 export function noText(why) {
   if (why === 'limit') return '오늘은 이 와이파이에서 번호를 더 받을 수 없어요. 휴대폰 데이터로 다시 눌러 주세요.';
-  if (why === 'nostart') return '로비에서부터 관람하면 불빛을 켤 수 있어요.';
+  if (why === 'nostart') return '정원에서부터 관람하면 불빛을 켤 수 있어요.';
   if (why === 'fast') return '전시를 조금 더 둘러본 뒤 눌러 주세요.';
   return '지금은 번호를 받을 수 없어요. 잠시 뒤 다시 눌러 주세요.';
 }
@@ -280,14 +247,14 @@ export function lightWait(frac) {
     lightWaiting = false;
     b.disabled = false;
     b.classList.remove('wait');
-    summitMsg('');
+    lightMsg('');
     return;
   }
   if (!lightWaiting) {
     lightWaiting = true;
     b.disabled = true;
     b.classList.add('wait');
-    summitMsg('천천히 둘러보세요. 곧 불빛을 켤 수 있어요.');
+    lightMsg('천천히 둘러보세요. 곧 불빛을 켤 수 있어요.');
   }
   b.style.setProperty('--fill', `${Math.round(frac * 100)}%`);
 }
@@ -298,37 +265,26 @@ export function lightLock(v) {
   b.setAttribute('aria-busy', v ? 'true' : 'false');
 }
 
-export function summitMsg(text) {
-  const el = $('#summit .msg');
+export function lightMsg(text) {
+  const el = $('#lightPanel .msg');
   el.textContent = text || '';
   el.hidden = !text;
 }
 
-export function summitResult(n, again) {
-  const el = $('#summit .result');
+export function lightResult(n, again) {
+  const el = $('#lightPanel .result');
   el.textContent = again ? `다시 오셨네요 · ${fmt(n)}번째 관람객` : `${fmt(n)}번째 관람객이에요`;
   el.hidden = false;
   $('#lightBtn').hidden = true;
+  $('#saveBtn').hidden = false;
   $('#saveBtn').className = 'main';
   if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) $('#copyBtn').hidden = false;
-  summitMsg('');
+  lightMsg('');
 }
 
-// 장면에서 그 시절 향이 화면 가장자리부터 번졌다가 사라짐
-let washTimer = null;
-export function scentWash(look) {
-  let el = $('#wash');
-  if (!el) {
-    el = document.createElement('div');
-    el.id = 'wash';
-    document.body.insertBefore(el, document.getElementById('labels'));
-  }
-  el.dataset.look = look || 'forest';
-  el.classList.remove('on');
-  void el.offsetWidth;
-  el.classList.add('on');
-  clearTimeout(washTimer);
-  washTimer = setTimeout(() => el.classList.remove('on'), 2600);
+// 서버가 안 될 때도 그림은 저장할 수 있게(불빛 없이)
+export function showSave() {
+  $('#saveBtn').hidden = false;
 }
 
 export function showShare(url) {

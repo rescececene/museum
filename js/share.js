@@ -34,6 +34,6 @@ export async function makeShareImage(view, { n, day, dateText }) {
   g.fillStyle = 'rgba(244,232,210,0.85)';
   g.fillText(`${dateText} · 데뷔 ${day.toLocaleString('ko-KR')}일`, 64, TOP + 236);
   g.fillStyle = 'rgba(244,232,210,0.62)';
-  g.fillText('1000일 홀에서 · rescececene.github.io/museum', 64, TOP + 298);
+  g.fillText('1000일 방에서 · rescececene.github.io/museum', 64, TOP + 298);
   return new Promise((res) => c.toBlob((b) => res(b), 'image/png'));
 }

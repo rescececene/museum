@@ -29,14 +29,12 @@ export function pickNote(i, rand = Math.random) {
   return n;
 }
 
-// 방마다 분위기: 화음 길이(초) · 맑은 음 사이(초 범위) · 밝기(필터) — 모두 느리고 작게
-const MOODS = {
-  lobby: { chordSec: 9, noteGap: [2.2, 4.5], bright: 1400 },
-  hall: { chordSec: 11, noteGap: [3.0, 6.0], bright: 1000 }, // 별 천장: 더 느리고 어둡게
-  history: { chordSec: 9, noteGap: [2.0, 4.0], bright: 1500 },
-  album: { chordSec: 8, noteGap: [1.8, 3.6], bright: 1800 },
-  awards: { chordSec: 8, noteGap: [1.8, 3.4], bright: 1900 },
-  photo: { chordSec: 9, noteGap: [2.2, 4.4], bright: 1500 },
-  aw: { chordSec: 7, noteGap: [1.4, 3.0], bright: 2100 }, // 조금 더 경쾌하게(그래도 잔잔)
+// 공간마다 분위기: 화음 길이(초) · 맑은 음 사이(초 범위) · 밝기(필터) — 모두 느리고 작게
+export const MOODS = {
+  garden: { chordSec: 9, noteGap: [2.4, 4.8], bright: 1500 }, // 밝고 고요함(물소리와 같이)
+  story: { chordSec: 10, noteGap: [2.6, 5.0], bright: 1200 }, // 어둡고 깊음
+  wall: { chordSec: 8, noteGap: [1.8, 3.4], bright: 1900 }, // 빛남
+  room1000: { chordSec: 11, noteGap: [3.0, 6.0], bright: 1000 }, // 별 천장: 더 느리고 어둡게
+  lounge: { chordSec: 7, noteGap: [1.4, 3.0], bright: 2000 }, // 조금 더 경쾌하게(그래도 잔잔)
 };
-export const mood = (room) => MOODS[room] || MOODS.lobby;
+export const mood = (space) => MOODS[space] || MOODS.garden;
