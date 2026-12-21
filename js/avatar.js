@@ -20,10 +20,13 @@ const HIP_L = V(0.09, 0.9, 0);
 const ELBOW_R = V(-0.215, 1.1, -0.01);
 const HAND_R = V(-0.2, 0.97, 0.24); // 오른손 = 응원봉 손잡이(아래팔을 앞으로 들어 가슴 앞에)
 const HAND_L = V(0.235, 0.8, 0.03); // 왼손 = 옆에 내림
-// 응원봉 높이(손 = 0 기준, m): 손잡이 아래끝 −0.125 · 손잡이 위 0.065 · 띠 위 0.083 · 돔 위 0.178 · 목 위 0.188 · 꽃 위 약 0.21(전체 약 0.33m)
-// 비율은 공식 사진을 재서: 꽃 폭 0.14 · 돔 높이 0.26 · 돔 폭 0.23 · 띠 0.05 · 손잡이 0.54(전체 높이 대비)
-const SY = { hb: -0.125, ht: 0.065, ct: 0.083, dt: 0.178, nt: 0.188 };
-export const LANTERN = V(HAND_R.x, HAND_R.y + 0.12, HAND_R.z); // 빛나는 가운데(돔 속)
+// 응원봉 높이(손 = 0 기준, m) — 공식 사진을 줄마다 재서: 손잡이 위 폭 73px = 0.045m 로 잡으면
+// 컵 테두리 163px(가장 넓음 · 손잡이의 2.2배) · 컵 아래 96px · 종 아래 123px · 목 고리 38px · 꽃 72px(컵의 0.44배) · 띠 88px, 몸통 높이 155px(컵 폭의 0.95배)
+// 손잡이 아래끝 −0.125 · 손잡이 위 0.065 · 띠 위 0.0742 · 컵 테두리 0.1167 · 종 꼭대기 0.165 · 목 고리 위 0.176 · 꽃 위 약 0.195
+const SY = { hb: -0.125, ht: 0.065, bt: 0.0742, rim: 0.1297, nb: 0.1704, nt: 0.1815 };
+export const LANTERN = V(HAND_R.x, HAND_R.y + 0.118, HAND_R.z); // 빛나는 가운데(컵 · 종 속)
+// 큰 받침 응원봉에 'RESCENE' 을 쓸 띠 자리(몸 기준)
+export const STICK_BAND = { x: HAND_R.x, z: HAND_R.z, y0: HAND_R.y + SY.ht, y1: HAND_R.y + SY.bt, r: 0.0277 };
 export const GLOW = '#ffb6cb'; // 응원봉 빛(분홍)
 
 // 두 점 사이를 잇는 매끈한 관(팔 · 다리): 굵기가 radii(0→1 구간 [t, r])를 따라 바뀌고 두 끝은 둥긂
@@ -73,51 +76,73 @@ const smooth01 = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// 돔(공식 사진을 재서): 아래는 넓은 왕관(둥근 물결 판 12개, 띠보다 확실히 넓음) · 어깨에서 안으로 꺾여
-// 위는 좁아지는 우윳빛 종(가는 골) · 꼭대기에 작은 투명 목
-function domeGeometry() {
-  const prof = [
-    [0.0355, 0], [0.0392, 0.005], [0.0405, 0.014], [0.0402, 0.024], [0.0385, 0.029], [0.034, 0.033], [0.029, 0.039],
-    [0.024, 0.047], [0.0205, 0.055], [0.0168, 0.064], [0.0138, 0.073], [0.0115, 0.082], [0.0098, 0.089], [0.0088, 0.094],
-    [0.0082, 0.097], [0.0082, 0.105], [0.0, 0.105],
-  ].map(([r, y]) => new THREE.Vector2(r, y));
-  const g = new THREE.LatheGeometry(prof, 72);
+// 몸통 두 단 ① 크리스털 컵: 아래가 좁고 위로 벌어져 테두리(입술)가 가장 넓음, 굵은 세로 물결 주름 16
+function cupGeometry() {
+  // 사진 줄마다 잰 폭(아래 → 테두리): 아래는 둥글게 오므리고 위쪽 벽은 거의 곧게
+  const prof = [[0.0296, 0], [0.0302, 0.0037], [0.0308, 0.0074], [0.0326, 0.0111], [0.0394, 0.0148], [0.0419, 0.0185], [0.0456, 0.0222], [0.0468, 0.0259],
+    [0.048, 0.0296], [0.0499, 0.0333], [0.0499, 0.0407], [0.0502, 0.0481], [0.0505, 0.0518], [0.0502, 0.0548], [0.0488, 0.0556], [0.046, 0.0545], [0.0, 0.049]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 64);
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const x = pos.getX(i);
     const y = pos.getY(i);
     const z = pos.getZ(i);
-    if (Math.hypot(x, z) < 1e-6 || y > 0.093) continue; // 목 · 꼭대기는 매끈
-    const th = Math.atan2(z, x);
-    const low = 0.11 * smooth01(0.031, 0.024, y); // 아래 왕관: 둥근 물결 판 12
-    const fine = 0.03 * smooth01(0.093, 0.08, y) * smooth01(0.026, 0.034, y); // 위 종: 가는 골 24
-    const k = 1 + low * (Math.abs(Math.cos(th * 6)) - 0.5) + fine * (Math.abs(Math.cos(th * 12)) - 0.5);
+    if (Math.hypot(x, z) < 1e-6 || y > 0.0535) continue; // 테두리 입술은 매끈
+    const k = 1 + 0.08 * smooth01(0.0, 0.008, y) * (Math.abs(Math.cos(Math.atan2(z, x) * 8)) - 0.5);
     pos.setX(i, x * k);
     pos.setZ(i, z * k);
   }
   g.computeVertexNormals();
-  return at(g, SY.ct);
+  return paint(at(g, SY.bt), '#eef2f6'); // 맑은 크리스털(살짝 차가운 흰빛)
+}
+// ② 컵 안에서 솟은 작은 우윳빛 종: 위로 좁아져 목으로(가는 골)
+function bellGeometry() {
+  // 사진 줄마다 잰 폭: 테두리 바로 위에서 가장 넓고(0.038) 금방 오므라든 뒤 오목하게 길게 좁아져 목으로
+  const R = SY.rim;
+  const prof = [[0.0, R - 0.012], [0.035, R - 0.01], [0.0385, R], [0.0379, R + 0.0037], [0.0317, R + 0.0074], [0.028, R + 0.011], [0.0246, R + 0.0148], [0.0222, R + 0.0185],
+    [0.0197, R + 0.0222], [0.0179, R + 0.0259], [0.0166, R + 0.0296], [0.0148, R + 0.0333], [0.0136, R + 0.037], [0.011, R + 0.0393], [0.0092, SY.nb], [0.0, SY.nb + 0.0005]]
+    .map(([r, y]) => new THREE.Vector2(r, y));
+  const g = new THREE.LatheGeometry(prof, 48);
+  const pos = g.getAttribute('position');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    if (Math.hypot(x, z) < 1e-6) continue;
+    const k = 1 + 0.025 * smooth01(R, R + 0.006, y) * smooth01(SY.nb, SY.nb - 0.008, y) * (Math.abs(Math.cos(Math.atan2(z, x) * 12)) - 0.5);
+    pos.setX(i, x * k);
+    pos.setZ(i, z * k);
+  }
+  g.computeVertexNormals();
+  return paint(at(g, 0), '#fffafb'); // 우윳빛 흰
+}
+// ③ 꽃 밑 투명 크리스털 고리(각진 짧은 원기둥)
+function ringGeometry() {
+  const g = new THREE.CylinderGeometry(0.0117, 0.0117, SY.nt - SY.nb, 12);
+  return paint(at(g.toNonIndexed(), (SY.nb + SY.nt) / 2), '#f5e9ee');
+}
+function domeGeometry() {
+  return merge([cupGeometry(), bellGeometry(), ringGeometry()]);
 }
 
-// 꽃: 진한 장밋빛 겹꽃잎(각진 결정 면) — 바깥 여섯 · 안 여섯 · 가운데
+// 꽃: 둥근 꽃잎이 겹겹이 컵처럼 모인 장미 · 작약 — 진한 장밋빛 빨강, 안쪽일수록 조금 밝게
 function flowerParts() {
   const parts = [];
-  const petal = (sx, sy, sz, tilt, turn, y, color) => {
-    const g = new THREE.OctahedronGeometry(1, 0).scale(sx, sy, sz).translate(0, sy * 0.85, 0).rotateX(tilt).translate(0, 0, 0.004).rotateY(turn);
-    g.computeVertexNormals(); // 면마다 따로(각진 결정)
+  const petal = (w, h, ring, tilt, turn, y, color) => {
+    const g = new THREE.SphereGeometry(1, 10, 8).scale(w, h, w * 0.45).translate(0, h * 0.8, 0).rotateX(tilt).translate(0, 0, ring).rotateY(turn);
     parts.push(paint(at(g, y), color));
   };
-  for (let k = 0; k < 6; k++) petal(0.0105, 0.0115, 0.005, 1.05, (k * Math.PI) / 3, SY.nt + 0.002, '#c81d45'); // 바깥: 둥글고 옆으로 벌어짐
-  for (let k = 0; k < 6; k++) petal(0.008, 0.01, 0.0045, 0.6, (k * Math.PI) / 3 + Math.PI / 6, SY.nt + 0.004, '#e8325f');
-  const c = new THREE.OctahedronGeometry(0.0062, 0);
-  c.computeVertexNormals();
-  parts.push(paint(at(c, SY.nt + 0.011), '#ff7d9c'));
+  for (let k = 0; k < 7; k++) petal(0.0095, 0.0095, 0.0112, 0.55, (k * Math.PI * 2) / 7, SY.nt, '#b5133a');
+  for (let k = 0; k < 5; k++) petal(0.008, 0.009, 0.0062, 0.25, (k * Math.PI * 2) / 5 + 0.3, SY.nt + 0.002, '#d4204c');
+  parts.push(paint(at(new THREE.SphereGeometry(0.0068, 10, 8).scale(1, 0.85, 1), SY.nt + 0.0105), '#ec4870'));
   return parts;
 }
 
 // 손잡이: 길고 아래로 살짝 가늘어지는 흰 · 연회색 무광, 위쪽 앞면에 작은 네 갈래 별 / 흰 띠(돔 아래)
 function handleParts() {
-  const prof = [[0, SY.hb], [0.015, SY.hb + 0.0005], [0.0175, SY.hb + 0.004], [0.0182, SY.hb + 0.015], [0.0215, 0.03], [0.0225, 0.06], [0.0228, SY.ht], [0, SY.ht]]
+  // 위가 굵고 아래로 가늘어지다 맨 아래가 살짝 벌어짐
+  const prof = [[0, SY.hb], [0.0195, SY.hb], [0.0206, SY.hb + 0.003], [0.0192, SY.hb + 0.012], [0.0183, SY.hb + 0.03], [0.0205, 0.0], [0.0222, 0.05], [0.0228, SY.ht], [0, SY.ht]]
     .map(([r, y]) => new THREE.Vector2(r, y));
   const handle = at(new THREE.LatheGeometry(prof, 28), 0);
   const star = new THREE.Shape();
@@ -128,8 +153,8 @@ function handleParts() {
     else star.moveTo(Math.cos(t) * r, Math.sin(t) * r);
   }
   const starG = at(new THREE.ShapeGeometry(star).translate(0, 0, 0.0226), 0.044);
-  const band = at(new THREE.CylinderGeometry(0.0285, 0.0285, SY.ct - SY.ht, 32), (SY.ht + SY.ct) / 2);
-  const lip = at(new THREE.CylinderGeometry(0.0293, 0.0293, 0.0025, 32), SY.ct - 0.0012);
+  const band = at(new THREE.CylinderGeometry(0.0277, 0.0277, SY.bt - SY.ht, 32), (SY.ht + SY.bt) / 2);
+  const lip = at(new THREE.CylinderGeometry(0.0284, 0.0284, 0.0022, 32), SY.bt - 0.0011);
   return [paint(handle, '#e8e5e2'), paint(starG, '#bab3ad'), paint(band, '#f7f5f3'), paint(lip, '#ffffff')];
 }
 
@@ -237,7 +262,7 @@ const INK = new THREE.Color('#090909');
 export const tint = (col, out = new THREE.Color()) => out.copy(INK);
 
 // 응원봉 속 빛: 1 보다 밝게(빛 번짐에 잡히게) — 화면엔 톤 매핑으로 분홍빛 흰색
-export const coreMaterial = () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9e4').multiplyScalar(2.4) });
+export const coreMaterial = () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe3ea').multiplyScalar(2.0) });
 
 // 바닥 빛(응원봉이 발 근처 바닥을 분홍빛으로): 모두 한 재질 — 공간이 어두울수록 진하게(setFloorGlow)
 let floorMat = null;
@@ -257,9 +282,9 @@ export const floorGlowGeometry = () => new THREE.PlaneGeometry(1.8, 1.8).rotateX
 
 // 투명한 병 재질 — 속 빛이 비쳐 밝은 유리로 보이게
 export function glassMaterial() {
-  // 돔: 하얀 우윳빛 반투명(살짝 분홍), 켜면 안에서 분홍빛이 은은히 — 골 결이 조금 반짝
+  // 컵 · 종 · 목 고리: 꺼져 있으면 우윳빛 흰 · 맑은 크리스털(꼭짓점 색), 켜면 안쪽이 은은한 분홍 — 겉은 흰빛 유지
   return new THREE.MeshPhongMaterial({
-    color: '#fffafb', transparent: true, opacity: 0.88, shininess: 60, specular: '#ffffff', emissive: '#f1d3dc', depthWrite: false,
+    color: '#ffffff', vertexColors: true, transparent: true, opacity: 0.78, shininess: 90, specular: '#ffffff', emissive: '#e7d6dc', depthWrite: false,
   });
 }
 

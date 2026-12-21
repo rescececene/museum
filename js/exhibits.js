@@ -1656,6 +1656,24 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       glassG.setAttribute('color', new THREE.BufferAttribute(arr, 3));
     }
     stick.glass = addTo('room1000', new THREE.Mesh(glassG, glassMat('room1000', 1, 0.42)));
+    // 흰 띠에 작게 'RESCENE'(공식 사진처럼) — 받침 응원봉만(손 크기에선 안 보임). 글씨는 들어오는 쪽(북)을 봄
+    if (AV.STICK_BAND) {
+      const B = AV.STICK_BAND;
+      const cv = document.createElement('canvas');
+      cv.width = 1024;
+      cv.height = 64;
+      const cx2 = cv.getContext('2d');
+      cx2.fillStyle = '#8d8781';
+      cx2.font = '600 30px "Gowun Batang", serif';
+      cx2.textAlign = 'center';
+      cx2.textBaseline = 'middle';
+      cx2.fillText('R E S C E N E', 512, 34);
+      const tx = new THREE.CanvasTexture(cv);
+      tx.colorSpace = THREE.SRGBColorSpace;
+      const bandG = place(new THREE.CylinderGeometry(B.r * 1.012, B.r * 1.012, B.y1 - B.y0, 64, 1, true).translate(B.x, (B.y0 + B.y1) / 2, B.z));
+      const word = addTo('room1000', new THREE.Mesh(bandG, own(new THREE.MeshBasicMaterial({ map: own(tx), transparent: true, depthWrite: false }))));
+      word.renderOrder = 6;
+    }
     stick.glass.renderOrder = 4;
     // 둘레 빛(카메라를 봄) · 받침 위 빛 고임
     const lp = place(new THREE.BufferGeometry().setFromPoints([AV.LANTERN || new THREE.Vector3(0.3, 0.68, 0.1)]));
