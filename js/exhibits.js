@@ -113,6 +113,20 @@ export function isWinPhoto(p, D) {
   return !!label && label !== '올린 날' && isMusicShow(label, D.WINS) && D.WINS.some((w) => w.date === p.date);
 }
 
+// 같은 게시물: id 끝 '_NN'(게시물 안 몇 번째)만 다름
+export const postKey = (p) => String(p.id).replace(/_\d+$/, '');
+// 사진 묶음은 작은 판(긴 변 384) 먼저 — 휴대폰 메모리
+export const clusterSrc = (p) => p.small || p.file;
+// 시대 한 줄 판 아래 수록곡: 타이틀곡은 ★
+export function trackLines(era) {
+  const ts = era && Array.isArray(era.tracks) ? era.tracks : [];
+  return ts
+    .map((t) => (typeof t === 'string' ? { name: t, lead: false } : { name: String(t.title ?? t.name ?? ''), lead: !!(t.title_track ?? t.lead) }))
+    .filter((t) => t.name)
+    .map((t) => (t.lead ? `★ ${t.name}` : t.name));
+}
+export const trackHead = (era) => (era && era.album_kind) || '';
+
 export const totalsLine = (T) => `시상식 상 ${T.awards}개 · 음악방송 1위 통산 ${T.wins}회`;
 
 // 쉼터 화면: 영상 그림 격자(4 × 3)
@@ -181,20 +195,37 @@ export function layoutExhibits(D) {
     if (!ev || ev === '올린 날') return 1;
     return `${d.title} ${d.line}`.includes(ev) ? 0 : 2;
   };
+  // 큰 날 고르기: 시대마다 칸 수만큼 — '첫' · '관왕' 날 먼저, 같으면 날짜 순. 1000일은 1000일 방에 있어 뺌
+  const dayPri = (d) => (/첫|관왕/.test(d.title) ? 0 : 1);
+  const gapDays = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 864e5;
+  // 같은 시대 두 빛 상자가 같은 날 · 같은 게시물 사진이 되지 않게
+  const clash = (list, q) => list.some((b) => b.photo && (b.photo.date === q.date || postKey(b.photo) === postKey(q)));
   const boxes = new Map();
   for (const era of D.ERAS) {
     const n = storySlots(era.id).length;
+    const days = D.DAYS.filter((d) => eraOfDate(D.ERAS, d.date) === era.id && d.day !== 1000)
+      .sort((a, b) => dayPri(a) - dayPri(b) || byDate(a, b))
+      .slice(0, n)
+      .sort(byDate);
     const list = [];
-    for (const d of D.DAYS) {
-      if (list.length >= n) break;
-      if (eraOfDate(D.ERAS, d.date) !== era.id) continue;
-      const same = (eraPhotos.get(era.id) || []).filter((q) => free(q) && q.date === d.date);
-      const top = Math.min(...same.map((q) => rel(d, q)));
-      const p = best(same.filter((q) => rel(d, q) === top));
-      if (p) {
-        list.push({ day: d, photo: take(p) });
-        note(p);
+    for (const d of days) {
+      const pool = (eraPhotos.get(era.id) || []).filter((q) => free(q) && !clash(list, q));
+      // 그날 사진(설명의 행사 이름이 큰 날 글에 있는 것 먼저)
+      const same = pool.filter((q) => q.date === d.date);
+      let p = null;
+      if (same.length) {
+        const top = Math.min(...same.map((q) => rel(d, q)));
+        p = best(same.filter((q) => rel(d, q) === top));
       }
+      // 없으면 ±3일 안 단체 사진(가까운 날 먼저)
+      if (!p) {
+        const near = pool.filter((q) => q.members === '단체' && gapDays(q.date, d.date) <= 3);
+        const g0 = Math.min(...near.map((q) => gapDays(q.date, d.date)));
+        p = best(near.filter((q) => gapDays(q.date, d.date) === g0));
+      }
+      // 그래도 없으면 글만 빛 상자(큰 날짜 · 제목 · 한 줄)
+      list.push({ day: d, photo: p ? take(p) : null });
+      if (p) note(p);
     }
     boxes.set(era.id, list);
   }
@@ -231,19 +262,15 @@ export function layoutExhibits(D) {
     return list.length ? { date, event: list[0].event, names: list.map((a) => a.name) } : null;
   };
 
-  // 3) 남은 빛 상자: 그 시대 가장 좋은 사진(큰 판) → 사진이 없으면 그 시대 큰 날 글만 → 그래도 없으면 빈 빛
+  // 3) 남은 빛 상자(큰 날이 모자란 시대만): 그 시대 가장 좋은 사진(같은 날 · 같은 게시물은 피함) → 없으면 빈 빛
   for (const era of D.ERAS) {
     const list = boxes.get(era.id);
     const n = storySlots(era.id).length;
     while (list.length < n) {
-      const p = best((eraPhotos.get(era.id) || []).filter(free));
-      if (p) {
-        list.push({ day: null, photo: take(p) });
-        note(p);
-        continue;
-      }
-      const d = D.DAYS.find((x) => eraOfDate(D.ERAS, x.date) === era.id && !list.some((b) => b.day === x));
-      list.push({ day: d || null, photo: null });
+      const all = (eraPhotos.get(era.id) || []).filter(free);
+      const p = best(all.filter((q) => !clash(list, q))) || best(all);
+      list.push({ day: null, photo: p ? take(p) : null });
+      if (p) note(p);
     }
   }
   const lightboxes = [];
@@ -350,10 +377,15 @@ export function makeCard(p, D, opt = {}) {
     const days = D.DAYS.filter((d) => eraOfDate(D.ERAS, d.date) === era.id).map((d) => `${fmtDate(d.date)} · ${d.title}`);
     c = { tag: scentName(era.scent), title: era.title, sub: `${fmtDate(era.start)} · ${fmtN(era.day)}일째`, lines: [era.line, ...days], color };
   } else if (p.kind === 'cell') {
-    const [it, ...rest] = p.items || [];
-    if (!it) c = { title: '', lines: [] };
-    else if (it.type === 'award') c = { tag: '시상식', title: it.name, sub: `${it.event} · ${fmtDate(it.date)}`, lines: rest.map(itemLine) };
-    else c = { tag: '음악방송 1위', title: `${it.show} 1위`, sub: `${fmtDate(it.date)} · ${it.song}`, lines: [it.note, ...rest.map(itemLine)] };
+    // 세로 줄 하나(아래 칸부터): 상 = 행사 · 연도 · 상 이름 / 1위 = 방송 · 날짜 · 곡 · 메모(금지어 든 메모만 뺌)
+    const items = p.items || [];
+    const a = items.filter((it) => it.type === 'award').length;
+    const w = items.length - a;
+    const line = (it) =>
+      it.type === 'award'
+        ? `${it.event} · ${String(it.date).slice(0, 4)} · ${it.name}`
+        : [`${it.show} 1위`, fmtDate(it.date), it.song, it.note && !BANNED.test(it.note) ? it.note : ''].filter(Boolean).join(' · ');
+    c = { tag: '빛의 벽', title: '이 줄의 기록', sub: [a ? `상 ${a}` : '', w ? `1위 ${w}` : ''].filter(Boolean).join(' · ') + ' · 아래 칸부터', lines: items.map(line) };
   } else if (p.kind === 'pedestal') {
     const d = D.DAYS.find((x) => x.day === 1000) || null;
     const n = Number(opt.stars) || 0;
@@ -387,33 +419,46 @@ function domePoint(u, v, dome) {
   return { x: dome.x + dome.r * f * s * Math.sin(ph), y: dome.y0 + (dome.top - dome.y0) * f * ct, z: dome.z + dome.r * f * s * Math.cos(ph) };
 }
 const starCaches = new WeakMap();
+const STAR_CELL = 1.0; // 격자 칸(m) — 둘레 3×3×3 칸만 봄(별이 많아도 빠르게)
+const cellKey = (a, b, c) => ((a + 512) * 1024 + (b + 512)) * 1024 + (c + 512);
 export function starPos(i, dome = DOME) {
   const n = ((i % STAR_CAP) + STAR_CAP) % STAR_CAP;
-  if (!starCaches.has(dome)) starCaches.set(dome, []);
-  const cache = starCaches.get(dome);
-  while (cache.length <= n) {
-    const m = cache.length;
+  if (!starCaches.has(dome)) starCaches.set(dome, { pts: [], grid: new Map() });
+  const st = starCaches.get(dome);
+  const FAR = (STAR_CELL * 2) ** 2;
+  while (st.pts.length <= n) {
+    const m = st.pts.length;
     let best = null;
     let bd = -1;
     for (let k = 0; k < 8; k++) {
       const p = domePoint(hash01(m * 16 + k * 2 + 1), hash01(m * 16 + k * 2 + 2), dome);
-      let d = Infinity;
-      for (let q = 0; q < cache.length; q++) {
-        const c = cache[q];
-        const dd = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
-        if (dd < d) {
-          d = dd;
-          if (d <= bd) break;
-        }
-      }
+      const cx = Math.floor(p.x / STAR_CELL);
+      const cy = Math.floor(p.y / STAR_CELL);
+      const cz = Math.floor(p.z / STAR_CELL);
+      let d = FAR;
+      for (let a = -1; a <= 1; a++)
+        for (let b = -1; b <= 1; b++)
+          for (let c = -1; c <= 1; c++) {
+            const cell = st.grid.get(cellKey(cx + a, cy + b, cz + c));
+            if (!cell) continue;
+            for (let q = 0; q < cell.length; q++) {
+              const o = cell[q];
+              const dd = (p.x - o.x) ** 2 + (p.y - o.y) ** 2 + (p.z - o.z) ** 2;
+              if (dd < d) d = dd;
+            }
+          }
       if (d > bd) {
         bd = d;
         best = p;
       }
     }
-    cache.push(best);
+    st.pts.push(best);
+    const kk = cellKey(Math.floor(best.x / STAR_CELL), Math.floor(best.y / STAR_CELL), Math.floor(best.z / STAR_CELL));
+    let cell = st.grid.get(kk);
+    if (!cell) st.grid.set(kk, (cell = []));
+    cell.push(best);
   }
-  return cache[n];
+  return st.pts[n];
 }
 export const visibleStars = (n, cap = STAR_CAP) => Math.max(0, Math.min(cap, Math.floor(Number(n) || 0)));
 
@@ -566,6 +611,41 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       im.onerror = () => res(null);
       im.src = src;
     });
+  // 사진 받기 줄: 한 번에 휴대폰 4장 · 컴퓨터 6장
+  const IMG_MAX = MOBILE ? 4 : 6;
+  let imgBusy = 0;
+  const imgWait = [];
+  const loadImageQ = (src) =>
+    new Promise((res) => {
+      const go = () => {
+        imgBusy++;
+        loadImage(src).then((im) => {
+          imgBusy--;
+          res(im);
+          const next = imgWait.shift();
+          if (next) next();
+        });
+      };
+      if (imgBusy < IMG_MAX) go();
+      else imgWait.push(go);
+    });
+  // 캔버스 만들기 — iOS 캔버스 한도에 걸리면(그림판이 안 생김) 던져서 잠시 뒤 다시 시도
+  const ctx2d = (cv) => {
+    const g = cv.getContext('2d');
+    if (!g) throw new Error('canvas-limit');
+    return g;
+  };
+  const freeCanvas = (cv) => {
+    if (cv) {
+      cv.width = 0;
+      cv.height = 0;
+    }
+  };
+  const dropTex = (t) => {
+    if (!t) return;
+    t.dispose();
+    owned.delete(t);
+  };
   // 글꼴(늦으면 기본 글꼴로 먼저 그리고, 오면 다시 그림)
   let fontsOk = false;
   const fontJob = (async () => {
@@ -786,14 +866,18 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const _bc = new THREE.Color();
 
   // ── 일거리(사진 받기): 지금 공간은 전부, 이웃 공간은 가까운(NEAR m 안) 것만 — 가까운 것부터 ──
-  const jobs = []; // { space, x, z, run, state, text }
+  const jobs = []; // { space, x, z, run(job, gen), unload?, state(0 대기 · 1 받는 중 · 2 끝 · 3 다시 시도 기다림), gen, tries, text }
   let running = 0;
-  const MAX_RUN = MOBILE ? 2 : 4;
+  const MAX_RUN = MOBILE ? 3 : 4;
   const NEAR = 20;
   let me = { x: 0, z: 8, space: 'garden' };
   const wanted = new Map(); // space → 'all' | 'near'
   const spaceDone = new Map(); // space → Promise
-  const addJob = (space, x, z, run, text = false) => jobs.push({ space, x, z, run, state: 0, text });
+  const addJob = (space, x, z, run, text = false, unload = null) => {
+    const j = { space, x, z, run, unload, state: 0, gen: 0, tries: 0, text };
+    jobs.push(j);
+    return j;
+  };
   const eligible = (j) => {
     const w = wanted.get(j.space);
     if (!w) return false;
@@ -813,13 +897,34 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         }
       }
       if (!best) return;
-      best.state = 1;
+      const j = best;
+      j.state = 1;
+      const gen = ++j.gen;
       running++;
       Promise.resolve()
-        .then(best.run)
-        .catch((e) => console.warn('[exhibits] 사진 받기 실패', e))
+        .then(() => j.run(j, gen))
+        .then(
+          () => {
+            if (j.gen === gen) j.state = 2;
+          },
+          (e) => {
+            if (j.gen !== gen) return;
+            // iOS 캔버스 한도 등: 1.5초 뒤 다시(세 번까지)
+            if (++j.tries <= 3) {
+              j.state = 3;
+              setTimeout(() => {
+                if (j.gen === gen && j.state === 3) {
+                  j.state = 0;
+                  pump();
+                }
+              }, 1500);
+            } else {
+              j.state = 2;
+              console.warn('[exhibits] 사진 받기 실패', e);
+            }
+          },
+        )
         .finally(() => {
-          best.state = 2;
           running--;
           if (!disposed) pump();
         });
@@ -848,6 +953,21 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       );
     }
     return spaceDone.get(space);
+  }
+  function unloadFar(keep) {
+    for (const j of jobs) {
+      if (keep.has(j.space) || !j.unload || j.state === 0) continue;
+      j.gen++; // 받는 중이면 그 결과는 버림
+      try {
+        j.unload();
+      } catch {
+        /* 이미 비었음 */
+      }
+      j.state = 0;
+      j.tries = 0;
+    }
+    for (const sp of [...wanted.keys()]) if (!keep.has(sp)) wanted.delete(sp);
+    for (const sp of [...spaceDone.keys()]) if (!keep.has(sp)) spaceDone.delete(sp);
   }
   const fades = []; // { t: { mat, ... }, v } — 사진이 오면 어둠에서 서서히
 
@@ -905,7 +1025,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       const s = c.slot;
       const L = s.len;
       const Y = s.y1 - s.y0;
-      const pxm = Math.min(MOBILE ? 210 : 290, 2048 / L, 1024 / Y);
+      const pxm = Math.min(MOBILE ? 170 : 260, 2048 / L, 1024 / Y); // 작은 판(긴 변 384) 사진에 맞춘 밀도
       const W = Math.ceil(L * pxm);
       const H = Math.ceil(Y * pxm);
       const geo = new Geo();
@@ -917,7 +1037,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         const ph = q.h * pxm;
         const uv = [(px + 1) / W, 1 - (py + ph - 1) / H, (px + pw - 1) / W, 1 - (py + 1) / H];
         geo.quad(at(s, u - q.w / 2, q.y - q.h / 2, FRONT_N - 0.003), at(s, u + q.w / 2, q.y - q.h / 2, FRONT_N - 0.003), at(s, u + q.w / 2, q.y + q.h / 2, FRONT_N - 0.003), at(s, u - q.w / 2, q.y + q.h / 2, FRONT_N - 0.003), uv, [1, 1, 1, 1]);
-        return { px, py, pw, ph, src: q.photo.file };
+        return { px, py, pw, ph, src: clusterSrc(q.photo) };
       });
       // 레일 조명 자리(dump_layout 과 같은 간격) — 묶음 가운데 줄보다 조금 위
       const nS = Math.min(4, Math.max(2, Math.round(L / 2.4)));
@@ -951,23 +1071,53 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       shaders.push({ mat, space: 'story' });
       const mesh = addTo('story', new THREE.Mesh(geo.build(), mat));
       mesh.name = `cluster:${c.era}`;
-      addJob('story', s.x, s.z, async () => {
-        const cv = canvas(W, H);
-        const g = cv.getContext('2d');
-        g.fillStyle = '#161515';
-        g.fillRect(0, 0, W, H);
-        g.imageSmoothingQuality = 'high';
-        await Promise.all(
-          rects.map(async (r) => {
-            const im = await loadImage(r.src);
-            if (im) g.drawImage(im, r.px, r.py, r.pw, r.ph);
-          }),
-        );
-        if (disposed) return;
-        mat.uniforms.uMap.value = texOf(cv);
-        mat.uniforms.uHas.value = 1;
-        fades.push({ set: (v) => (mat.uniforms.uFade.value = v), v: 0.12 });
-      });
+      const held = { cv: null, tex: null };
+      addJob(
+        'story',
+        s.x,
+        s.z,
+        async (j, gen) => {
+          const cv = canvas(W, H);
+          const g = ctx2d(cv);
+          g.fillStyle = '#161515';
+          g.fillRect(0, 0, W, H);
+          g.imageSmoothingQuality = 'high';
+          held.cv = cv;
+          // 받는 대로 한 장씩 보이게(그림 올리기는 0.35초에 한 번으로 묶음)
+          let timer = 0;
+          const flush = () => {
+            timer = 0;
+            if (j.gen !== gen || disposed) return;
+            if (!held.tex) {
+              held.tex = texOf(cv);
+              mat.uniforms.uMap.value = held.tex;
+              mat.uniforms.uHas.value = 1;
+              fades.push({ set: (v) => (mat.uniforms.uFade.value = v), v: 0.12 });
+            } else held.tex.needsUpdate = true;
+          };
+          await Promise.all(
+            rects.map(async (r) => {
+              const im = await loadImageQ(r.src);
+              if (!im || j.gen !== gen) return;
+              g.drawImage(im, r.px, r.py, r.pw, r.ph);
+              if (!timer) timer = setTimeout(flush, held.tex ? 350 : 60);
+            }),
+          );
+          if (j.gen !== gen) return;
+          if (timer) clearTimeout(timer);
+          flush();
+        },
+        false,
+        () => {
+          dropTex(held.tex);
+          held.tex = null;
+          freeCanvas(held.cv);
+          held.cv = null;
+          mat.uniforms.uMap.value = null;
+          mat.uniforms.uHas.value = 0;
+          mat.uniforms.uFade.value = 0.12;
+        },
+      );
     }
   }
 
@@ -1013,7 +1163,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
           const top = Math.min(s.y + fh / 2 - m * 0.8, s.y + fh * 0.05 + blockH / 2);
           b.pic = { u: 0, y: top - ph / 2, w: pw, h: ph };
           lbCaption.push({ b, u: 0, y: top - ph - gap - capH / 2, w: fw - 2 * m, h: capH });
-        } else if (b.day) lbCaption.push({ b, u: 0, y: s.y, w: fw - 2 * m, h: 0.7, big: true });
+        } else if (b.day) lbCaption.push({ b, u: 0, y: s.y + fh * 0.05, w: fw - 2 * m, h: 1.15, big: true });
       }
       addTo(space, new THREE.Mesh(box.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), space)));
       addTo(space, new THREE.Mesh(face.build(), new THREE.MeshBasicMaterial({ map: glowTex, color: C(LIGHT[space]).multiplyScalar(1.12), toneMapped: false })));
@@ -1108,7 +1258,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         if (!b.photo || !b.pic) continue;
         const s = b.slot;
         const geo = new THREE.PlaneGeometry(b.pic.w, b.pic.h);
-        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0 });
+        const mat = tint(new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0 }), space);
         const mesh = addTo(space, new THREE.Mesh(geo, mat));
         const [x, y, z] = at(s, b.pic.u, b.pic.y, b.face.n);
         mesh.position.set(x, y, z);
@@ -1116,34 +1266,54 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         mesh.visible = false;
         mesh.name = `lightbox:${s.id}`;
         const src = MOBILE ? b.photo.file : b.photo.big || b.photo.file;
-        addJob(space, s.x, s.z, async () => {
-          const im = await loadImage(src);
-          if (!im || disposed) return;
-          const cap = MOBILE ? 768 : 1600;
-          const k = Math.min(1, cap / Math.max(im.naturalWidth, im.naturalHeight));
-          let tex;
-          if (k < 1) {
-            const cv = canvas(im.naturalWidth * k, im.naturalHeight * k);
-            const g = cv.getContext('2d');
-            g.imageSmoothingQuality = 'high';
-            g.drawImage(im, 0, 0, cv.width, cv.height);
-            tex = texOf(cv);
-          } else {
-            tex = own(new THREE.Texture(im));
-            tex.colorSpace = SRGB;
-            tex.anisotropy = ANISO;
-            tex.needsUpdate = true;
-          }
-          mat.map = tex;
-          mat.needsUpdate = true;
-          mesh.visible = true;
-          fades.push({ op: mat, v: 0 });
-          try {
-            if (b.refl) b.refl(im);
-          } catch {
-            /* 바닥 비침 색은 없어도 됨 */
-          }
-        });
+        const held = { cv: null, tex: null };
+        addJob(
+          space,
+          s.x,
+          s.z,
+          async (j, gen) => {
+            const im = await loadImageQ(src);
+            if (!im || j.gen !== gen || disposed) return;
+            const cap = MOBILE ? 768 : 1600;
+            const k = Math.min(1, cap / Math.max(im.naturalWidth, im.naturalHeight));
+            let tex;
+            if (k < 1) {
+              const cv = canvas(im.naturalWidth * k, im.naturalHeight * k);
+              const g = ctx2d(cv);
+              g.imageSmoothingQuality = 'high';
+              g.drawImage(im, 0, 0, cv.width, cv.height);
+              held.cv = cv;
+              tex = texOf(cv);
+            } else {
+              tex = own(new THREE.Texture(im));
+              tex.colorSpace = SRGB;
+              tex.anisotropy = ANISO;
+              tex.needsUpdate = true;
+            }
+            held.tex = tex;
+            mat.map = tex;
+            mat.transparent = true;
+            mat.opacity = 0;
+            mat.needsUpdate = true;
+            mesh.visible = true;
+            fades.push({ op: mat, v: 0 });
+            try {
+              if (b.refl) b.refl(im);
+            } catch {
+              /* 바닥 비침 색은 없어도 됨 */
+            }
+          },
+          false,
+          () => {
+            dropTex(held.tex);
+            held.tex = null;
+            freeCanvas(held.cv);
+            held.cv = null;
+            mat.map = null;
+            mat.needsUpdate = true;
+            mesh.visible = false;
+          },
+        );
       }
     }
   }
@@ -1417,6 +1587,35 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         },
       });
       parts.push({ kind: 'era', e });
+      // 판 아래 수록곡(벽 글씨처럼 작게, 타이틀곡 ★) — 자료에 없으면 비움
+      const tl = trackLines(era);
+      if (tl.length) {
+        const head = trackHead(era);
+        const th = 0.06 + (tl.length + (head ? 1 : 0)) * 0.085;
+        items.push({
+          w: s.w * TPX,
+          h: th * TPX,
+          draw: (g, x, y) => {
+            const m = TPX;
+            let yy = y + 0.06 * m;
+            g.textAlign = 'left';
+            if (head) {
+              g.fillStyle = 'rgb(150,150,150)';
+              g.font = `500 ${0.04 * m}px ${SANS}`;
+              g.fillText(head, x, yy);
+              yy += 0.085 * m;
+            }
+            for (const ln of tl) {
+              const lead = ln.startsWith('★');
+              g.fillStyle = lead ? 'rgb(236,236,236)' : 'rgb(178,178,178)';
+              g.font = `${lead ? 600 : 400} ${0.05 * m}px ${SANS}`;
+              g.fillText(ln, x, yy);
+              yy += 0.085 * m;
+            }
+          },
+        });
+        parts.push({ kind: 'tracks', e, th });
+      }
     }
     for (const L of lbCaption.filter((q) => q.b.space === 'story')) {
       items.push(captionItem(L));
@@ -1434,6 +1633,9 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         // 시대 향 색 짧은 줄(날짜와 이름 사이)
         const col = C(p.e.era.color);
         rule.wallQuad(s, -s.w / 2 + 0.11, s.y + s.h / 2 - 0.155, 0.22, 0.008, WALL_N + 0.005, undefined, [col.r, col.g, col.b, 1]);
+      } else if (p.kind === 'tracks') {
+        const s = p.e.slot;
+        cream.wallQuad(s, 0, s.y - s.h / 2 - 0.04 - p.th / 2, s.w, p.th, WALL_N + 0.004, A.uv(i), [1, 1, 1, 1]);
       } else {
         const L = p.L;
         ink.wallQuad(L.b.slot, L.u, L.y, L.w, L.h, L.b.face.n + 0.001, A.uv(i), [1, 1, 1, 1]);
@@ -1460,10 +1662,16 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         g.textAlign = 'center';
         const m = TPX * 1.3;
         if (L.big) {
+          // 글만 빛 상자: 큰 날짜 · 제목 · 한 줄을 차분하게
+          g.font = `400 ${0.085 * m}px ${SERIF}`;
+          g.fillText(date, x + w / 2, y + h * 0.2);
+          fit(g, title, 700, 0.13 * m, SERIF, w * 0.92);
+          g.fillText(title, x + w / 2, y + h * 0.42);
+          g.fillStyle = 'rgb(200,200,200)';
           g.font = `500 ${0.05 * m}px ${SANS}`;
-          g.fillText(date, x + w / 2, y + h * 0.3);
-          fit(g, title, 700, 0.14 * m, SERIF, w * 0.92);
-          g.fillText(title, x + w / 2, y + h * 0.62);
+          wrap(g, (b.day && b.day.line) || '', w * 0.86)
+            .slice(0, 3)
+            .forEach((ln, k) => g.fillText(ln, x + w / 2, y + h * 0.6 + k * 0.075 * m));
           return;
         }
         if (title) {
@@ -1777,6 +1985,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   shootMesh.visible = false;
   shootMesh.renderOrder = 7;
   groups.room1000.add(shootMesh);
+  shootCol.set([1, 0.9, 0.85, 0, 1.5, 1.42, 1.32, 0, 1.8, 1.7, 1.6, 0, 1.8, 1.7, 1.6, 0, 1.5, 1.42, 1.32, 0, 1, 0.9, 0.85, 0]);
   const shoot = { on: false, t0: 0, dur: 1.3, u0: 0, v0: 0, du: 0, dv: 0, next: 20 + Math.random() * 40 };
   const _sh = new THREE.Vector3();
   const _st = new THREE.Vector3();
@@ -1808,10 +2017,19 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     const nx = _st.x + (_sh.x - _st.x) * 0.9;
     const ny = _st.y + (_sh.y - _st.y) * 0.9;
     const nz = _st.z + (_sh.z - _st.z) * 0.9;
-    const P = (x, y, z, w) => [x + _ss.x * w, y + _ss.y * w, z + _ss.z * w];
-    shootPos.set([...P(_st.x, _st.y, _st.z, -wT), ...P(nx, ny, nz, -wN), ...P(_sh.x, _sh.y, _sh.z, -wP), ...P(_sh.x, _sh.y, _sh.z, wP), ...P(nx, ny, nz, wN), ...P(_st.x, _st.y, _st.z, wT)]);
+    const P = (i, x, y, z, w) => {
+      shootPos[i * 3] = x + _ss.x * w;
+      shootPos[i * 3 + 1] = y + _ss.y * w;
+      shootPos[i * 3 + 2] = z + _ss.z * w;
+    };
+    P(0, _st.x, _st.y, _st.z, -wT);
+    P(1, nx, ny, nz, -wN);
+    P(2, _sh.x, _sh.y, _sh.z, -wP);
+    P(3, _sh.x, _sh.y, _sh.z, wP);
+    P(4, nx, ny, nz, wN);
+    P(5, _st.x, _st.y, _st.z, wT);
     const env = Math.sin(Math.PI * Math.min(1, k * 1.1));
-    shootCol.set([1, 0.9, 0.85, 0, 1.5, 1.42, 1.32, env, 1.8, 1.7, 1.6, env, 1.8, 1.7, 1.6, env, 1.5, 1.42, 1.32, env, 1, 0.9, 0.85, 0]);
+    for (let i = 1; i <= 4; i++) shootCol[i * 4 + 3] = env;
     shootGeo.getAttribute('position').needsUpdate = true;
     shootGeo.getAttribute('color').needsUpdate = true;
   }
@@ -1839,14 +2057,16 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       });
       const mat = new THREE.MeshBasicMaterial({ color: 0x111111, toneMapped: false });
       addTo('lounge', new THREE.Mesh(geo.build(), mat));
-      addJob('lounge', s.x, s.z, async () => {
+      const held = { cv: null };
+      addJob('lounge', s.x, s.z, async (j, gen) => {
         const cv = canvas(W, H);
-        const g = cv.getContext('2d');
+        const g = ctx2d(cv);
+        held.cv = cv;
         g.fillStyle = '#060607';
         g.fillRect(0, 0, W, H);
         await Promise.all(
           scr.tiles.map(async (t) => {
-            const im = await loadImage(t.video.thumb);
+            const im = await loadImageQ(t.video.thumb);
             const x = t.col * tw;
             const y = t.row * th;
             if (im) {
@@ -1873,10 +2093,17 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
             g.fill();
           }),
         );
-        if (disposed) return;
+        if (disposed || j.gen !== gen) return;
         mat.map = texOf(cv);
         mat.color.setScalar(0.9);
         mat.needsUpdate = true;
+      }, false, () => {
+        dropTex(mat.map);
+        mat.map = null;
+        mat.color.setScalar(0.067);
+        mat.needsUpdate = true;
+        freeCanvas(held.cv);
+        held.cv = null;
       });
     }
   }
@@ -1887,14 +2114,17 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   function update(dt = 0.016, t = 0, who = null) {
     if (disposed) return;
     if (who && Number.isFinite(who.x)) {
-      me = { x: who.x, z: who.z, space: who.space || me.space };
+      me.x = who.x;
+      me.z = who.z;
+      if (who.space) me.space = who.space;
       if (me.space && me.space !== lastSpace) {
         lastSpace = me.space;
-        prefetch(me.space);
-        for (const n of NEIGHBORS[me.space] || []) prefetch(n, true);
-        // 안 보이는 공간(이웃이 아닌 곳)의 전시물은 그리지 않음 — 공간 쪽(main)과 같은 규칙
+        // 안 보이는 공간(이웃이 아닌 곳)의 전시물은 그리지 않고, 그곳 사진 텍스처는 내려놓음(돌아오면 다시 받음)
         const vis = new Set([me.space, ...(NEIGHBORS[me.space] || [])]);
         for (const [id, g] of Object.entries(groups)) g.visible = vis.has(id);
+        unloadFar(vis);
+        prefetch(me.space);
+        for (const n of NEIGHBORS[me.space] || []) prefetch(n, true);
         if (me.space === 'room1000' && !shoot.on && shoot.next < t + 6) shoot.next = t + 6 + Math.random() * 18; // 들어오자마자 말고 조금 뒤
       }
     }
