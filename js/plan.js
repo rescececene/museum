@@ -1,74 +1,154 @@
-// 박물관 바닥 평면 — 걸을 수 있는 곳 · 벽 미끄러짐 · 전시물 자리 · 카메라가 벽에 안 박히게. three.js 없이 계산만.
-// 좌표(미터): x 오른쪽(동), z 아래(남). 각도 a: 앞 방향 = (sin a, cos a) — three.js rotation.y 와 같음.
-const BODY = 0.35; // 사람 반지름
-const CAM = 0.2; // 카메라와 벽 사이
-export const WALL_T = 0.3; // 벽 두께(방 경계선이 벽 한가운데)
-export const CAM_DIST = 4.4; // 카메라가 사람 뒤로 떨어진 거리
-const INSET = WALL_T / 2 + 0.02; // 벽에 거는 것: 벽 안쪽 면 바로 앞
+// 박물관 바닥 평면(다시 만들기) — 걸을 수 있는 곳 · 높이(계단 · 비탈) · 전시물 자리 · 카메라가 벽에 안 박히게. three.js 없이 계산만.
+// 좌표(미터): x 오른쪽(동), z 아래(남), y 위. 각도 a: 앞 방향 = (sin a, cos a) — three.js rotation.y 와 같음.
+// 벽에 거는 물건의 a = 물건이 보는 쪽(방 안쪽). 북쪽 벽 물건 a=0(+z), 동쪽 벽 −π/2, 남쪽 벽 π, 서쪽 벽 π/2.
+// 벽을 마주 본 사람의 오른쪽 = (cos a, −sin a).
+import { ERAS } from './content.js';
 
-// 관: 가운데 1000일 홀 — 서 역사관 · 북 음반관 · 동 수상관 · 남 로비, 로비 동쪽 안원잘부관(사진관은 사용자 요청으로 없앰)
-export const ROOMS = [
-  { id: 'hall', shape: 'circle', x: 0, z: 0, r: 10 },
-  { id: 'lobby', shape: 'rect', x0: -8, x1: 8, z0: 12.5, z1: 26 },
-  { id: 'history', shape: 'rect', x0: -36, x1: -12, z0: -6, z1: 6 },
-  { id: 'album', shape: 'rect', x0: -10, x1: 10, z0: -28, z1: -12 },
-  { id: 'awards', shape: 'rect', x0: 12, x1: 28, z0: -8, z1: 8 },
-  { id: 'aw', shape: 'rect', x0: 10, x1: 28, z0: 12, z1: 28 },
+export const BODY = 0.35; // 사람 반지름
+const CAM = 0.25; // 카메라와 벽 사이
+export const WALL_T = 0.3; // 벽 · 칸막이 두께(경계선이 벽 한가운데)
+export const INSET = WALL_T / 2 + 0.02; // 벽에 거는 것: 벽 면 바로 앞
+export const CAM_DIST = 6.2; // 카메라가 사람 뒤로 떨어진 거리(천장이 높아져 첫 판 4.4 보다 멀리)
+export const DOOR_H = 4.2;
+export const BENCH_H = 0.45; // 벤치 · 소파 앉는 면(사람 키 1.65m 기준)
+
+// 공간: 정원(가운데 · 모이는 곳) — 북 이야기(네 줄) · 동 빛의 벽 · 남 1000일 방 · 서 쉼터
+export const SPACES = [
+  { id: 'garden', name: '빛의 정원', shape: 'rect', x0: -16, x1: 16, z0: -12, z1: 12, ceil: 12, mood: 'bright' },
+  { id: 'story', name: '1000일의 이야기', shape: 'rect', x0: -24, x1: 24, z0: -36, z1: -14, ceil: 6.5, mood: 'dark' },
+  { id: 'wall', name: '빛의 벽', shape: 'rect', x0: 18, x1: 36, z0: -12, z1: 12, ceil: 12, mood: 'glow' },
+  { id: 'room1000', name: '1000일 방', shape: 'circle', x: 0, z: 26, r: 10, ceil: 9, mood: 'dark' },
+  { id: 'lounge', name: '쉼터', shape: 'rect', x0: -30, x1: -18, z0: 2, z1: 14, ceil: 4.2, mood: 'warm' },
 ];
-export const ROOM_NAME = { lobby: '로비', hall: '1000일 홀', history: '역사관', album: '음반관', awards: '수상관', aw: '안원잘부관' };
-// 문(통로): 양쪽 방에 넉넉히 겹침. from = 통로 건너편 방
+export const SPACE_NAME = Object.fromEntries(SPACES.map((s) => [s.id, s.name]));
+
+// 문(통로): 양쪽 공간에 넉넉히 겹침. a = 앞 공간(대개 정원), b = 들어가는 공간
 export const DOORS = [
-  { to: 'lobby', from: 'hall', x0: -2, x1: 2, z0: 8, z1: 13.5 },
-  { to: 'history', from: 'hall', x0: -13, x1: -8, z0: -2, z1: 2 },
-  { to: 'album', from: 'hall', x0: -2, x1: 2, z0: -13, z1: -8 },
-  { to: 'awards', from: 'hall', x0: 8, x1: 13, z0: -2, z1: 2 },
-  { to: 'aw', from: 'lobby', x0: 7, x1: 11, z0: 17.5, z1: 21.5 },
+  { a: 'garden', b: 'story', x0: -15.5, x1: -12.5, z0: -15, z1: -11, h: DOOR_H },
+  { a: 'story', b: 'wall', x0: 18.5, x1: 22.5, z0: -15, z1: -11, h: DOOR_H },
+  { a: 'garden', b: 'wall', x0: 15, x1: 19, z0: -2, z1: 2, h: DOOR_H },
+  { a: 'garden', b: 'room1000', x0: -2, x1: 2, z0: 11, z1: 17, h: DOOR_H },
+  { a: 'garden', b: 'lounge', x0: -19, x1: -15, z0: 7, z1: 11, h: 3.2 },
 ];
-export const SPAWN = { x: 0, z: 21.2, a: Math.PI }; // 로비 남쪽, 홀(북쪽)을 봄 — 뒤에 카메라 자리가 남게
-export const HALL = { x: 0, z: 0, r: 10 };
-export const CEIL = 5;
-export const SEAT_TOP = { bench: 0.26, cushion: 0.12 }; // 앉는 면 높이(m) — 사람 크기에 맞춘 낮은 의자
-export const DOME = 9;
-export const DOOR_H = 3.3;
 
-let OBST = []; // 막는 전시물(원): slots() 가 채움
+// 이야기: 남북 칸막이 셋으로 뱀처럼 네 줄(서 → 동). 돌아 나가는 빈 곳은 4m
+export const WALLS = [
+  { id: 'p1', x0: -12 - WALL_T / 2, x1: -12 + WALL_T / 2, z0: -32, z1: -14, h: 4.6 },
+  { id: 'p2', x0: -WALL_T / 2, x1: WALL_T / 2, z0: -36, z1: -18, h: 4.6 },
+  { id: 'p3', x0: 12 - WALL_T / 2, x1: 12 + WALL_T / 2, z0: -32, z1: -14, h: 4.6 },
+];
 
+// 정원 서쪽 돌계단: 세 단(단마다 0.45m), 동쪽(물)으로 내려감
+export const STEPS = { x0: -14, x1: -8, z0: -8, z1: 4, n: 3, rise: 0.45 };
+// 1000일 방: 바깥(r ≥ 8) 0 → 안쪽(r ≤ 3) 0.45 로 높아지는 바닥
+export const RAMP = { x: 0, z: 26, r0: 8, r1: 3, h: 0.45 };
+// 정원 동쪽 얕은 물(들어가지 못함, 둘레 돌 턱)
+export const POOL = { x0: 2, x1: 12, z0: -9, z1: 1, rim: 0.25 };
+export const PEDESTAL = { x: 0, z: 26, r: 0.9, h: 1.1 }; // 응원봉 받침(안쪽 단 위)
+export const SPAWN = { x: 0, z: 8, a: Math.PI }; // 정원 남쪽, 북쪽(물 · 계단 · 이야기 문)을 봄
+
+export function heightAt(x, z) {
+  const s = STEPS;
+  if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) {
+    const w = (s.x1 - s.x0) / s.n;
+    const i = Math.min(s.n, Math.floor((s.x1 - x) / w) + 1); // 동쪽 끝 단 = 1
+    return +(i * s.rise).toFixed(4);
+  }
+  const r = Math.hypot(x - RAMP.x, z - RAMP.z);
+  if (r <= 10) {
+    if (r <= RAMP.r1) return RAMP.h;
+    if (r >= RAMP.r0) return 0;
+    return (RAMP.h * (RAMP.r0 - r)) / (RAMP.r0 - RAMP.r1);
+  }
+  return 0;
+}
+
+// ── 막는 것: 원(받침 · 벤치 · 시대 받침) · 네모(물 · 소파 · 칸막이) ──
+const OBST_C = []; // {x, z, r}
+const OBST_R = []; // {x0, x1, z0, z1}
+OBST_R.push({ x0: POOL.x0 - POOL.rim, x1: POOL.x1 + POOL.rim, z0: POOL.z0 - POOL.rim, z1: POOL.z1 + POOL.rim });
+for (const w of WALLS) OBST_R.push(w);
+OBST_C.push({ x: PEDESTAL.x, z: PEDESTAL.z, r: PEDESTAL.r });
+
+// ── 앉는 자리 ──
+export const SEATS = [];
+// 계단: 단마다 앞 끝(동쪽 모서리)에서 0.35m 안쪽, 1.5m 간격, 동쪽(물)을 봄
+for (let i = 1; i <= STEPS.n; i++) {
+  const w = (STEPS.x1 - STEPS.x0) / STEPS.n;
+  const edge = STEPS.x1 - w * (i - 1); // 이 단의 동쪽 끝
+  for (let z = STEPS.z0 + 0.9; z <= STEPS.z1 - 0.9 + 1e-9; z += 1.5) {
+    const x = edge - 0.35;
+    SEATS.push({ kind: 'step', x, z: +z.toFixed(3), a: Math.PI / 2, top: heightAt(x, z) });
+  }
+}
+// 1000일 방 벤치: r 6 고리에 다섯(문 쪽 북은 비움), 가운데를 봄. 벤치 하나 = 앉는 자리 둘
+const BENCH_R = 6;
+export const BENCHES = [];
+for (const deg of [0, 60, -60, 120, -120]) {
+  const t = (deg * Math.PI) / 180;
+  const x = RAMP.x + BENCH_R * Math.sin(t);
+  const z = RAMP.z + BENCH_R * Math.cos(t);
+  const a = t + Math.PI; // 가운데를 봄
+  const tx = Math.cos(t); // 고리를 따라가는 방향
+  const tz = -Math.sin(t);
+  BENCHES.push({ x, z, a, len: 1.9, depth: 0.5, top: +(heightAt(x, z) + BENCH_H).toFixed(4) });
+  for (const off of [-0.45, 0.45]) {
+    const sx = x + tx * off;
+    const sz = z + tz * off;
+    OBST_C.push({ x: sx, z: sz, r: 0.42 });
+    SEATS.push({ kind: 'bench', x: sx, z: sz, a, top: +(heightAt(sx, sz) + BENCH_H).toFixed(4) });
+  }
+}
+// 쉼터 소파 둘: 서쪽 벽 화면을 봄
+export const SOFAS = [
+  { x0: -24.6, x1: -23.6, z0: 4.5, z1: 7.5 },
+  { x0: -24.6, x1: -23.6, z0: 8.5, z1: 11.5 },
+];
+for (const s of SOFAS) {
+  OBST_R.push(s);
+  for (const z of [s.z0 + 0.75, s.z1 - 0.75]) SEATS.push({ kind: 'sofa', x: (s.x0 + s.x1) / 2, z, a: -Math.PI / 2, top: BENCH_H });
+}
+
+// ── 바닥 판단 ──
 const inRect = (s, x, z, m) => x >= s.x0 + m && x <= s.x1 - m && z >= s.z0 + m && z <= s.z1 - m;
 const inShape = (s, x, z, m) => (s.shape === 'circle' ? Math.hypot(x - s.x, z - s.z) <= s.r - m : inRect(s, x, z, m));
-
 function insideFloor(x, z, m) {
-  for (const s of ROOMS) if (inShape(s, x, z, m)) return true;
+  for (const s of SPACES) if (inShape(s, x, z, m)) return true;
   for (const d of DOORS) if (inRect(d, x, z, m)) return true;
   return false;
 }
+const inWall = (x, z, m) => WALLS.some((w) => x > w.x0 - m && x < w.x1 + m && z > w.z0 - m && z < w.z1 + m);
 
-// 바닥(방 · 문 통로) 위인지 — m 만큼 벽에서 떨어져야 함
-export const onFloor = (x, z, m = 0) => insideFloor(x, z, m);
+// 바닥(공간 · 문 통로) 위인지 — 칸막이 속은 아님. m 만큼 벽에서 떨어져야 함
+export const onFloor = (x, z, m = 0) => insideFloor(x, z, m) && !inWall(x, z, m);
+// 벽 · 칸막이 속이 아닌 빈 곳(사람 크기 무시) — 벽에 거는 것의 뒤가 벽인지 볼 때
+export const openAt = (x, z) => insideFloor(x, z, 0) && !inWall(x, z, 0);
 
+function blocked(x, z) {
+  for (const o of OBST_C) if (Math.hypot(x - o.x, z - o.z) < o.r + BODY) return true;
+  for (const o of OBST_R) if (x > o.x0 - BODY && x < o.x1 + BODY && z > o.z0 - BODY && z < o.z1 + BODY) return true;
+  return false;
+}
 export function walkable(x, z) {
-  if (!insideFloor(x, z, BODY)) return false;
-  for (const o of OBST) if (Math.hypot(x - o.x, z - o.z) < o.r + BODY) return false;
-  return true;
+  return insideFloor(x, z, BODY) && !blocked(x, z);
 }
 
-export function roomAt(x, z) {
-  for (const s of ROOMS) if (inShape(s, x, z, 0)) return s.id;
-  for (const d of DOORS) if (inRect(d, x, z, 0)) return d.to;
-  return null;
+// 원 · 네모 막이에 얼마나 깊이 들어갔나(앉았던 자리에서 나오는 걸음은 허락)
+function depthIn(x, z) {
+  let d = 0;
+  for (const o of OBST_C) d = Math.max(d, o.r + BODY - Math.hypot(x - o.x, z - o.z));
+  for (const o of OBST_R) {
+    const dx = Math.min(x - (o.x0 - BODY), o.x1 + BODY - x);
+    const dz = Math.min(z - (o.z0 - BODY), o.z1 + BODY - z);
+    if (dx > 0 && dz > 0) d = Math.max(d, Math.min(dx, dz));
+  }
+  return d;
 }
-
-// p 에서 (x, z)로 한 걸음 갈 수 있나: 바닥 안 + 전시물 · 의자에 안 들어감.
-// 이미 원 안(앉았던 자리)이면 바깥쪽으로 멀어지는 걸음은 됨 — 앉았다 일어나 갇히지 않게
 function canStep(p, x, z) {
   if (!insideFloor(x, z, BODY)) return false;
-  for (const o of OBST) {
-    const nd = Math.hypot(x - o.x, z - o.z);
-    if (nd >= o.r + BODY) continue;
-    const od = Math.hypot(p.x - o.x, p.z - o.z);
-    if (od < o.r + BODY && nd > od) continue;
-    return false;
-  }
-  return true;
+  if (!blocked(x, z)) return true;
+  // 이미 막이 안(벤치 · 소파에 앉았던 자리)이면 덜 깊어지는 걸음은 됨
+  return depthIn(x, z) < depthIn(p.x, p.z) - 1e-9;
 }
 
 // 한 번 움직임: 막히면 x 만 · z 만 따로 해 봐서 벽을 따라 미끄러짐
@@ -79,24 +159,36 @@ export function move(p, dx, dz) {
   return { x: p.x, z: p.z };
 }
 
-// 카메라가 벽 밖이면 사람 쪽으로 당김 · 문 통로에선 통로 천장 아래로, 방에선 천장 아래로
+export function spaceAt(x, z) {
+  for (const s of SPACES) if (inShape(s, x, z, 0)) return s.id;
+  for (const d of DOORS) {
+    if (!inRect(d, x, z, 0)) continue;
+    // 문 통로: 더 가까운 쪽 공간(같으면 a)
+    const dist = (id) => {
+      const s = SPACES.find((q) => q.id === id);
+      if (s.shape === 'circle') return Math.max(0, Math.hypot(x - s.x, z - s.z) - s.r);
+      return Math.hypot(Math.max(s.x0 - x, 0, x - s.x1), Math.max(s.z0 - z, 0, z - s.z1));
+    };
+    return dist(d.a) <= dist(d.b) ? d.a : d.b;
+  }
+  return null;
+}
+
+// 카메라: 사람(target)에서 카메라 쪽으로 가다 벽 · 칸막이에 닿으면 멈춤. 높이는 그 자리 천장 아래
 function ceilAt(x, z) {
-  for (const s of ROOMS) if (inShape(s, x, z, 0)) return s.shape === 'circle' ? CEIL + 3 : CEIL - 0.35;
-  return CEIL - 0.35; // 문은 천장까지 트임
+  for (const s of SPACES) if (inShape(s, x, z, 0)) return s.ceil;
+  for (const d of DOORS) if (inRect(d, x, z, 0)) return d.h;
+  return DOOR_H;
 }
 export function cameraClamp(target, cam) {
-  const out = clampXZ(target, cam);
-  out.y = Math.min(out.y, ceilAt(out.x, out.z));
-  return out;
-}
-function clampXZ(target, cam) {
   const at = (t) => ({ x: target.x + (cam.x - target.x) * t, y: target.y + (cam.y - target.y) * t, z: target.z + (cam.z - target.z) * t });
   const ok = (t) => {
     const q = at(t);
-    return insideFloor(q.x, q.z, CAM);
+    return insideFloor(q.x, q.z, CAM) && !inWall(q.x, q.z, CAM);
   };
   const steps = Math.max(1, Math.ceil(Math.hypot(cam.x - target.x, cam.z - target.z) / 0.1));
   let lo = 0;
+  let out = null;
   for (let i = 1; i <= steps; i++) {
     const t = i / steps;
     if (ok(t)) {
@@ -109,89 +201,183 @@ function clampXZ(target, cam) {
       if (ok(m)) lo = m;
       else hi = m;
     }
-    return at(lo);
+    out = at(lo);
+    break;
   }
-  return { x: cam.x, y: cam.y, z: cam.z };
+  if (!out) out = { x: cam.x, y: cam.y, z: cam.z };
+  out.y = Math.min(out.y, ceilAt(out.x, out.z) - 0.3);
+  return out;
 }
 
-// 방 벽을 문 한쪽에서 시작해 한 바퀴 도는 선(안쪽을 보는 방향 a 포함)
-function wallPath(room) {
-  const r = ROOMS.find((s) => s.id === room);
-  const door = DOORS.find((d) => d.to === room);
-  const { x0, x1, z0, z1 } = r;
-  // 모서리를 시계 방향으로: 북서 → 북동 → 남동 → 남서
-  const edges = [
-    { ax: x0, az: z0, bx: x1, bz: z0, a: 0 }, // 북쪽 벽(안쪽 = +z)
-    { ax: x1, az: z0, bx: x1, bz: z1, a: -Math.PI / 2 }, // 동쪽 벽(안쪽 = −x)
-    { ax: x1, az: z1, bx: x0, bz: z1, a: Math.PI }, // 남쪽 벽(안쪽 = −z)
-    { ax: x0, az: z1, bx: x0, bz: z0, a: Math.PI / 2 }, // 서쪽 벽(안쪽 = +x)
-  ];
-  // 문이 있는 벽을 찾아 둘로 자르고, 문 오른쪽부터 시작
-  const segs = [];
-  let start = 0;
-  edges.forEach((e, i) => {
-    const onDoor =
-      door &&
-      ((e.az === e.bz && door.z0 <= e.az && door.z1 >= e.az) || (e.ax === e.bx && door.x0 <= e.ax && door.x1 >= e.ax));
-    if (!onDoor) {
-      segs.push({ ...e, i });
-      return;
+// ── 전시물 자리 ──
+// 벽의 경계선(벽 가운데) 좌표 + 물건이 보는 쪽 → 벽 면 바로 앞(INSET) 자리
+const A = { E: Math.PI / 2, W: -Math.PI / 2, S: 0, N: Math.PI }; // 동(+x) · 서(−x) · 남(+z) · 북(−z)
+const onX = (cx, z, look) => ({ x: cx + Math.sin(A[look]) * INSET, z, a: A[look] }); // 세로 벽(x 고정)
+const onZ = (x, cz, look) => ({ x, z: cz + Math.cos(A[look]) * INSET, a: A[look] }); // 가로 벽(z 고정)
+
+export const SLOTS = [];
+const add = (s) => SLOTS.push(s);
+
+// 이야기: 줄 넷(걷는 방향), 줄마다 시대 둘
+const LANES = [
+  { x0: -24, x1: -12, dir: -1 }, // 1줄: 북으로
+  { x0: -12, x1: 0, dir: 1 }, // 2줄: 남으로
+  { x0: 0, x1: 12, dir: -1 }, // 3줄: 북으로
+  { x0: 12, x1: 24, dir: 1 }, // 4줄: 남으로
+];
+const Z_S = -14;
+const Z_N = -36;
+const Z_MID = -25;
+// 시대마다: 사진 묶음 벽(cl, 긴 면) · 빛 상자 벽(lb, 맞은편) · 빛 상자 놓을 z 구간(칸막이 빈 곳을 피함)
+const ERA_WALLS = [
+  { cl: -24, clLook: 'E', lb: -12, lbLook: 'W', lbZ: [-14.8, -24.6] }, // 1줄 앞(남쪽 반)
+  { cl: -24, clLook: 'E', lb: -12, lbLook: 'W', lbZ: [-25.4, -31.4] }, // 1줄 뒤(북쪽 반) — 칸막이는 −32 까지
+  { cl: 0, clLook: 'W', lb: -12, lbLook: 'E', lbZ: [-31.4, -25.4] }, // 2줄 앞(북쪽 반)
+  { cl: -12, clLook: 'E', lb: 0, lbLook: 'W', lbZ: [-24.6, -18.6] }, // 2줄 뒤(남쪽 반) — 칸막이는 −18 까지
+  { cl: 12, clLook: 'W', lb: 0, lbLook: 'E', lbZ: [-18.6, -24.6] }, // 3줄 앞(남쪽 반)
+  { cl: 0, clLook: 'E', lb: 12, lbLook: 'W', lbZ: [-25.4, -31.4] }, // 3줄 뒤(북쪽 반)
+  { cl: 24, clLook: 'W', lb: 12, lbLook: 'E', lbZ: [-31.4, -25.4] }, // 4줄 앞(북쪽 반)
+  { cl: 24, clLook: 'W', lb: 12, lbLook: 'E', lbZ: [-24.6, -15.6] }, // 4줄 뒤(남쪽 반)
+];
+const CL_Y0 = 1.05;
+const CL_Y1 = 3.75;
+ERAS.forEach((era, i) => {
+  const lane = LANES[Math.floor(i / 2)];
+  const first = i % 2 === 0;
+  const w = ERA_WALLS[i];
+  // 이 시대 구간(걷는 방향): 앞 반 = 줄 입구 쪽
+  const zIn = lane.dir < 0 ? (first ? Z_S : Z_MID) : first ? Z_N : Z_MID;
+  const zOut = lane.dir < 0 ? (first ? Z_MID : Z_N) : first ? Z_MID : Z_S;
+  const dz = Math.sign(zOut - zIn);
+  // 한 줄 판: 구간 들어서자마자 묶음 벽에(폭 1.6)
+  add({ id: `line-${era.id}`, kind: 'eraline', space: 'story', era: era.id, ...onX(w.cl, zIn + dz * 1.7, w.clLook), w: 1.6, h: 1.4, y: 2.6 });
+  // 사진 묶음: 판 다음부터 구간 끝 0.8m 전까지
+  const c0 = zIn + dz * 2.9;
+  const c1 = zOut - dz * 0.8;
+  add({ id: `cluster-${era.id}`, kind: 'cluster', space: 'story', era: era.id, ...onX(w.cl, (c0 + c1) / 2, w.clLook), len: Math.abs(c1 - c0), y0: CL_Y0, y1: CL_Y1 });
+  // 빛 상자 둘: 맞은편 벽, 정한 구간의 1/4 · 3/4 자리
+  const [b0, b1] = w.lbZ;
+  for (const k of [1, 2]) {
+    const z = b0 + (b1 - b0) * (k === 1 ? 0.25 : 0.75);
+    add({ id: `lb-${era.id}-${k}`, kind: 'lightbox', space: 'story', era: era.id, ...onX(w.lb, z, w.lbLook), w: 1.9, h: 2.6, y: 1.85 });
+  }
+  // 향수병 받침: 줄 가운데에서 빛 상자 쪽으로 2.5m(가운데 길을 비움), 구간 들어서서 3.2m, 들어오는 사람을 봄
+  const px = (lane.x0 + lane.x1) / 2 + Math.sign(w.lb - w.cl) * 2.5;
+  const pz = zIn + dz * 3.2;
+  add({ id: `plinth-${era.id}`, kind: 'plinth', space: 'story', era: era.id, x: px, z: pz, a: lane.dir < 0 ? 0 : Math.PI, r: 0.45, h: 1.0 });
+  OBST_C.push({ x: px, z: pz, r: 0.45 });
+});
+
+// 빛의 벽: 동쪽 벽 전체가 빛나는 격자(12칸 × 7줄, 칸 1.4m)
+add({ id: 'cellwall', kind: 'cellwall', space: 'wall', ...onX(36, 0, 'W'), cols: 12, rows: 7, cell: 1.4, gap: 0.08, y0: 0.6, w: 12 * 1.4, h: 7 * 1.4, y: 0.6 + (7 * 1.4) / 2 });
+// 시상식 사진 빛 상자: 북벽 셋(이야기 문을 피해 x 24 ~ 35) · 남벽 셋
+for (const [k, x] of [24.8, 29.2, 33.6].entries()) add({ id: `lb-wall-n${k + 1}`, kind: 'lightbox', space: 'wall', ...onZ(x, -12, 'S'), w: 2.4, h: 2.6, y: 2.0 });
+for (const [k, x] of [22.4, 27.2, 32.0].entries()) add({ id: `lb-wall-s${k + 1}`, kind: 'lightbox', space: 'wall', ...onZ(x, 12, 'N'), w: 2.4, h: 2.6, y: 2.0 });
+// 1000일 방: 가운데 받침 위 응원봉
+add({ id: 'stick', kind: 'pedestal', space: 'room1000', x: PEDESTAL.x, z: PEDESTAL.z, a: Math.PI, r: PEDESTAL.r, h: PEDESTAL.h, base: RAMP.h });
+// 쉼터: 서쪽 벽 화면(안원잘부 영상)
+add({ id: 'aw-screen', kind: 'screen', space: 'lounge', ...onX(-30, 8, 'E'), w: 4.4, h: 2.5, y: 1.9 });
+// 공간 이름 판: 정원에서 각 문 옆(작게)
+add({ id: 'sign-story', kind: 'sign', space: 'garden', to: 'story', ...onZ(-10.6, -12, 'S'), w: 1.6, h: 0.5, y: 2.6 });
+add({ id: 'sign-wall', kind: 'sign', space: 'garden', to: 'wall', ...onX(16, -3.9, 'W'), w: 1.6, h: 0.5, y: 2.6 });
+add({ id: 'sign-room1000', kind: 'sign', space: 'garden', to: 'room1000', ...onZ(3.9, 12, 'N'), w: 1.6, h: 0.5, y: 2.6 });
+add({ id: 'sign-lounge', kind: 'sign', space: 'garden', to: 'lounge', ...onX(-16, 5.1, 'E'), w: 1.6, h: 0.5, y: 2.6 });
+
+// ── 사진 묶음 채우기: 줄마다 높이를 같게 맞춰 벽 구간 폭에 꽉(늘이기 없음, 비율 그대로) ──
+const GAP = 0.12;
+export function packCluster(slot, photos) {
+  if (!photos.length) return [];
+  const L = slot.len;
+  const Y = slot.y1 - slot.y0;
+  const ars = photos.map((p) => p.w / p.h);
+  const S = ars.reduce((s, r) => s + r, 0);
+  // 줄 수: 줄 높이로 다 깔았을 때 폭 합이 (줄 수 × L) 에 가장 가까운 것
+  let best = 1;
+  let bestErr = Infinity;
+  for (let R = 1; R <= Math.min(5, photos.length); R++) {
+    const h = (Y - (R - 1) * GAP) / R;
+    const err = Math.abs(S * h - R * L) / (R * L);
+    if (err < bestErr) {
+      bestErr = err;
+      best = R;
     }
-    // 문 구간 [g0, g1] 을 뺀 두 조각
-    const horiz = e.az === e.bz;
-    const g0 = horiz ? Math.max(door.x0, Math.min(e.ax, e.bx)) : Math.max(door.z0, Math.min(e.az, e.bz));
-    const g1 = horiz ? Math.min(door.x1, Math.max(e.ax, e.bx)) : Math.min(door.z1, Math.max(e.az, e.bz));
-    const a0 = horiz ? e.ax : e.az;
-    const b0 = horiz ? e.bx : e.bz;
-    const dir = Math.sign(b0 - a0);
-    const first = dir > 0 ? [a0, g0] : [a0, g1];
-    const second = dir > 0 ? [g1, b0] : [g0, b0];
-    const mk = ([p, q]) => (horiz ? { ax: p, az: e.az, bx: q, bz: e.bz, a: e.a, i } : { ax: e.ax, az: p, bx: e.bx, bz: q, a: e.a, i });
-    segs.push(mk(first));
-    start = segs.length; // 문 바로 다음 조각부터 돈다
-    segs.push(mk(second));
+  }
+  // 차례대로 best 줄로 자르기: 줄마다 비율 합이 비슷하게
+  const rows = [];
+  let cur = [];
+  let acc = 0;
+  const target = S / best;
+  photos.forEach((p, i) => {
+    cur.push(i);
+    acc += ars[i];
+    const left = photos.length - i - 1; // 뒤에 남은 사진
+    const rowsLeft = best - rows.length - 1; // 이 줄 다음에 남은 줄
+    if (rowsLeft > 0 && ((acc >= target * 0.98 && left >= rowsLeft) || left === rowsLeft)) {
+      rows.push(cur);
+      cur = [];
+      acc = 0;
+    }
   });
-  return segs.slice(start).concat(segs.slice(0, start)).filter((s) => Math.hypot(s.bx - s.ax, s.bz - s.az) > 0.5);
+  if (cur.length) rows.push(cur);
+  // 줄 높이: 폭에 꽉 맞추는 높이(칸 높이 넘지 않게), 합이 칸 높이를 넘으면 함께 줄임
+  let hs = rows.map((r) => Math.min(Y, (L - (r.length - 1) * GAP) / r.reduce((s, i) => s + ars[i], 0)));
+  const sumH = hs.reduce((s, h) => s + h, 0);
+  if (sumH + (rows.length - 1) * GAP > Y) {
+    const k = (Y - (rows.length - 1) * GAP) / sumH;
+    hs = hs.map((h) => h * k);
+  }
+  const usedH = hs.reduce((s, h) => s + h, 0) + (rows.length - 1) * GAP;
+  const rx = Math.cos(slot.a); // 벽을 마주 본 사람의 오른쪽
+  const rz = -Math.sin(slot.a);
+  const out = [];
+  let top = slot.y0 + (Y + usedH) / 2; // 세로 가운데 맞춤
+  rows.forEach((r, k) => {
+    const h = hs[k];
+    const rowW = r.reduce((s, i) => s + ars[i] * h, 0) + (r.length - 1) * GAP;
+    let u = -rowW / 2; // 가로 가운데 맞춤
+    const y = top - h / 2;
+    for (const i of r) {
+      const w = ars[i] * h;
+      const c = u + w / 2;
+      out.push({ x: slot.x + rx * c, y, z: slot.z + rz * c, a: slot.a, w, h, photo: photos[i] });
+      u += w + GAP;
+    }
+    top -= h + GAP;
+  });
+  return out;
 }
 
-// 벽을 따라 n 개 자리(모서리 · 문 끝에서 0.9m 떨어짐). skip: 건너뛸 벽('N'|'S'|'W'|'E' — 입구 벽은 소개판 자리)
-const SIDE_A = { N: 0, E: -Math.PI / 2, S: Math.PI, W: Math.PI / 2 };
-function wallSpots(room, n, skip = []) {
-  if (n <= 0) return [];
-  const skipA = skip.map((k) => SIDE_A[k]);
-  const segs = wallPath(room).filter((s) => !skipA.some((a) => Math.abs(Math.atan2(Math.sin(s.a - a), Math.cos(s.a - a))) < 1e-6));
-  const cands = [];
-  for (const s of segs) {
-    const len = Math.hypot(s.bx - s.ax, s.bz - s.az);
-    for (let d = 0.9; d <= len - 0.9; d += 0.1) {
-      const t = d / len;
-      const nx = Math.sin(s.a);
-      const nz = Math.cos(s.a);
-      cands.push({ x: s.ax + (s.bx - s.ax) * t + nx * INSET, z: s.az + (s.bz - s.az) * t + nz * INSET, a: s.a });
+// ── 빛의 벽 칸: 아래 줄 왼쪽부터(벽을 마주 본 사람 기준) ──
+export function cells(slot, items) {
+  const rx = Math.cos(slot.a);
+  const rz = -Math.sin(slot.a);
+  const out = [];
+  for (let row = 0; row < slot.rows; row++) {
+    for (let col = 0; col < slot.cols; col++) {
+      const k = row * slot.cols + col;
+      const u = (col - (slot.cols - 1) / 2) * slot.cell;
+      out.push({ x: slot.x + rx * u, y: slot.y0 + slot.cell * (row + 0.5), z: slot.z + rz * u, a: slot.a, size: slot.cell - slot.gap, row, col, item: items[k] ?? null });
     }
   }
-  const out = [];
-  for (let i = 0; i < n; i++) out.push(cands[Math.floor(((i + 0.5) / n) * cands.length)]);
   return out;
 }
 
 // '보기' 버튼에 걸 전시물: 손 닿는 거리 안에서, 바라보는 쪽일수록 먼저(옆 · 뒤는 멀게 침)
-export const REACH = { scene: 2.6, photo: 2.6, trophy: 1.9, bottle: 1.9, screen: 2.9, board: 2.8, intro: 3.0 };
+export const REACH = { photo: 2.8, lightbox: 3.0, plinth: 2.0, eraline: 3.0, cell: 3.2, pedestal: 2.6, screen: 3.4 };
+const WALL_KINDS = new Set(['photo', 'lightbox', 'eraline', 'cell', 'screen']);
 export function pickNear(list, me) {
   const fx = Math.sin(me.a);
   const fz = Math.cos(me.a);
   let best = null;
   let bs = 1e9;
   for (const s of list) {
-    const reach = s.kind === 'scene' && s.room === 'hall' ? 2.4 : REACH[s.kind];
+    const reach = REACH[s.kind];
     if (!reach || !s.ref || s.pick === false) continue;
     const dx = s.x - me.x;
     const dz = s.z - me.z;
     const d = Math.hypot(dx, dz);
     if (d > reach) continue;
-    if ((s.kind === 'scene' && s.room !== 'hall') || s.kind === 'photo' || s.kind === 'screen' || ((s.kind === 'board' || s.kind === 'intro') && s.wall)) {
-      if (-dx * Math.sin(s.a) - dz * Math.cos(s.a) < 0.4) continue; // 벽 액자는 앞에서만
-    }
+    if (WALL_KINDS.has(s.kind) && -dx * Math.sin(s.a) - dz * Math.cos(s.a) < 0.4) continue; // 벽 물건은 앞에서만
     const facing = d > 1e-6 ? (dx * fx + dz * fz) / d : 1;
     const score = d * (1.6 - 0.6 * facing);
     if (score < bs) {
@@ -202,153 +388,5 @@ export function pickNear(list, me) {
   return best;
 }
 
-export const AWARD = /상$|관왕|AWARDS|라이징스타|초이스|음악방송 1위/;
-const room = (id) => ROOMS.find((r) => r.id === id);
-// 벽 한 면에서 (가운데 c, 벽을 따라 off) 자리 — side: 'N'|'S'|'W'|'E'
-function onWall(id, side, c) {
-  const r = room(id);
-  if (side === 'N') return { x: c, z: r.z0 + INSET, a: 0 };
-  if (side === 'S') return { x: c, z: r.z1 - INSET, a: Math.PI };
-  if (side === 'W') return { x: r.x0 + INSET, z: c, a: Math.PI / 2 };
-  return { x: r.x1 - INSET, z: c, a: -Math.PI / 2 };
-}
-// 0 ≤ i < n 을 a..b 사이에 고르게
-const spread = (a, b, i, n) => (n <= 1 ? (a + b) / 2 : a + ((b - a) * i) / (n - 1));
-
-/**
- * 전시물 자리: {kind, room, x, z, a, y?, r(막는 반지름, 0 이면 안 막음), ref, …}
- * kind: scene(액자) · photo · trophy · bottle · screen(영상) · board(글판: id) · sign(문 간판: text) · bench · cushion
- * photos: photos.js 의 PHOTOS(room 'photo' = 사진관 · 'album:<era>' = 음반관), extra.aw: annwj.js 의 AW(없으면 안원잘부관은 간판만)
- */
-export function slots(content, photos = [], extra = {}) {
-  const out = [];
-  const add = (o) => out.push({ r: 0, ref: null, ...o });
-  const scenes = content.SCENES;
-  const aw = extra.aw || null;
-
-  // ── 1000일 홀: 가운데 명판 · 대각선 의자 4 · 둘레 방석 8(문으로 가는 십자 길은 비움) ──
-  const k1000 = scenes.find((s) => s.day === 1000);
-  if (k1000) add({ kind: 'scene', room: 'hall', x: 0, z: 0, a: Math.PI, r: 0.9, ref: k1000 });
-  for (let i = 0; i < 4; i++) {
-    const ang = Math.PI / 4 + (i * Math.PI) / 2;
-    const x = Math.sin(ang) * 7.2;
-    const z = Math.cos(ang) * 7.2;
-    add({ kind: 'bench', room: 'hall', x, z, a: Math.atan2(-x, -z), r: 0.7 });
-  }
-  for (let i = 0; i < 8; i++) {
-    const ang = Math.PI / 8 + (i * Math.PI) / 4;
-    const x = Math.sin(ang) * 3.3;
-    const z = Math.cos(ang) * 3.3;
-    add({ kind: 'cushion', room: 'hall', x, z, a: Math.atan2(-x, -z), r: 0.3 });
-  }
-
-  // ── 역사관: 데뷔부터 999일까지 큰 날을 벽을 따라 날짜 순서로(들어가서 한 바퀴 돌아 나옴) ──
-  // 그날 그림: 날짜가 같은 갤 사진 → 같은 날 올라온 안원잘부 영상 화면(뮤비가 있는 날은 museum 이 뮤비 화면을 먼저 씀)
-  const vids = (aw && aw.videos) || [];
-  const dayPics = extra.dayPics || {};
-  const datePic = (date) => {
-    const p = photos.find((q) => q.room === 'photo' && q.caption && q.caption.endsWith(date));
-    if (p) return { src: p.src, w: p.w, h: p.h, credit: p.credit };
-    const d = dayPics[date];
-    if (d) return { src: d.src, w: d.w, h: d.h, credit: d.credit };
-    const v = vids.find((x) => x.date === date);
-    if (v) return { src: v.thumb, w: v.w, h: v.h, credit: '안원잘부 영상 화면' };
-    return null;
-  };
-  const hist = scenes.filter((s) => s.day !== 1000).sort((p, q) => p.day - q.day);
-  wallSpots('history', hist.length, ['E']).forEach((p, i) => add({ kind: 'scene', room: 'history', ...p, ref: hist[i], pic: datePic(hist[i].date) }));
-  add({ kind: 'intro', id: 'history', room: 'history', wall: true, w: 3.0, h: 1.7, ...onWall('history', 'E', 4) });
-
-  // ── 음반관: 앨범마다 칸 하나(벽에 표지 + 위에 앨범 이름 · 향, 앞에 향수병) — 서 2 · 북 4 · 동 2, 뮤비 화면은 남쪽 벽 ──
-  const A = room('album');
-  const bays = [
-    ['W', -16], ['W', -24],
-    ['N', -7.5], ['N', -2.5], ['N', 2.5], ['N', 7.5],
-    ['E', -24], ['E', -16],
-  ];
-  content.ERAS.forEach((e, i) => {
-    const [side, c] = bays[i % bays.length];
-    const w = onWall('album', side, c);
-    const n = { x: Math.sin(w.a), z: Math.cos(w.a) };
-    const cover = photos.find((p) => p.room === `album:${e.id}` && p.credit === '앨범 표지');
-    if (cover) add({ kind: 'photo', room: 'album', ...w, ref: cover, bay: e.id });
-    add({ kind: 'bottle', room: 'album', x: w.x + n.x * 1.5, z: w.z + n.z * 1.5, a: w.a, r: 0.5, ref: e, bay: e.id, wallX: w.x, wallZ: w.z });
-  });
-  const stills = photos.filter((p) => p.room && p.room.startsWith('album:') && p.credit !== '앨범 표지');
-  stills.slice(0, 5).forEach((p, i, list) => add({ kind: 'photo', room: 'album', ...onWall('album', 'S', spread(3.3, 8.7, i, list.length)), ref: p }));
-  add({ kind: 'intro', id: 'album', room: 'album', wall: true, w: 3.0, h: 1.7, ...onWall('album', 'S', -6) });
-  add({ kind: 'bench', room: 'album', x: -3, z: (A.z0 + A.z1) / 2, a: Math.PI / 2, r: 0.7 });
-  add({ kind: 'bench', room: 'album', x: 3, z: (A.z0 + A.z1) / 2, a: -Math.PI / 2, r: 0.7 });
-
-  // ── 수상관: 상 받은 날마다 트로피(가운데 길을 봄) + 안쪽 벽에 수상 기록 판 ──
-  const trophies = scenes.filter((s) => s.day !== 1000 && AWARD.test(s.title));
-  trophies.forEach((s, i) => add({ kind: 'trophy', room: 'awards', x: spread(15.5, 25.5, i, trophies.length), z: -3, a: 0, r: 0.45, ref: s }));
-  add({ kind: 'intro', id: 'awards', room: 'awards', wall: true, w: 3.6, h: 2.0, ...onWall('awards', 'E', 0), ref: { id: 'awards', list: trophies } });
-  const CEREMONY = /KGMA|MMA|MAMA|AAA|어워즈|AWARDS|시상/;
-  const ceremony = photos.filter((p) => p.room === 'photo' && p.caption && CEREMONY.test(p.caption)).slice(0, 8);
-  ceremony.forEach((p, i, list) => {
-    const half = Math.ceil(list.length / 2);
-    const side = i < half ? 'N' : 'S';
-    const k = i < half ? i : i - half;
-    add({ kind: 'photo', room: 'awards', ...onWall('awards', side, spread(15, 25, k, i < half ? half : list.length - half)), ref: p });
-  });
-  add({ kind: 'bench', room: 'awards', x: 20.5, z: 3.4, a: Math.PI, r: 0.7 });
-
-  // ── 안원잘부관: 안쪽 벽에 채널 간판 · 명대사 월드컵 · 홍보대사 지도, 남북 벽에 영상 화면, 문 쪽 벽에 사실 판 ──
-  add({ kind: 'board', id: 'channel', room: 'aw', wall: true, w: 5, h: 2.6, ...onWall('aw', 'E', 20), ref: aw ? { id: 'channel', aw } : null });
-  if (aw) {
-    if (aw.worldcup) add({ kind: 'board', id: 'worldcup', room: 'aw', wall: true, w: 3.4, h: 2.4, ...onWall('aw', 'E', 15), ref: { id: 'worldcup', aw } });
-    if (aw.cities && aw.cities.length) add({ kind: 'board', id: 'cities', room: 'aw', wall: true, w: 3.4, h: 2.4, ...onWall('aw', 'E', 25), ref: { id: 'cities', aw } });
-    const vids = aw.videos || [];
-    const perWall = Math.ceil(vids.length / 2);
-    vids.forEach((v, i) => {
-      const side = i % 2 ? 'S' : 'N';
-      const c = spread(12.6, 26.6, Math.floor(i / 2), perWall);
-      add({ kind: 'screen', room: 'aw', ...onWall('aw', side, c), ref: v });
-    });
-    // 사실 판: 문(서쪽 벽 z 17.5~21.5) 양옆 조각에 고르게
-    const spots = [];
-    for (let z = 13.1; z <= 16.6; z += 1.75) spots.push(z);
-    for (let z = 22.4; z <= 27.0; z += 1.75) spots.push(z);
-    // 사실 판 그림: 거제 야호 → 거제 영상 화면, LOVE ATTACK 역주행 → 그 뮤비
-    const factPic = (f) => {
-      if (/거제/.test(f.title)) {
-        const v = vids.find((x) => /거제/.test(x.title));
-        if (v) return { src: v.thumb, w: v.w, h: v.h, credit: '안원잘부 영상 화면' };
-      }
-      if (/LOVE ATTACK/.test(f.title)) {
-        const sc = scenes.find((x) => x.title === 'LOVE ATTACK' && x.yt);
-        if (sc) return { yt: sc.yt, credit: '공식 뮤직비디오 화면' };
-      }
-      return null;
-    };
-    (aw.facts || []).slice(0, spots.length).forEach((f, i) => {
-      const pic = factPic(f);
-      add({ kind: 'board', id: `fact${i}`, room: 'aw', wall: true, w: 1.5, h: pic ? 1.6 : 1.2, ...onWall('aw', 'W', spots[i]), ref: { id: `fact${i}`, fact: f }, pic });
-    });
-  }
-  add({ kind: 'bench', room: 'aw', x: 19, z: 17, a: Math.PI, r: 0.7 });
-  add({ kind: 'bench', room: 'aw', x: 19, z: 23, a: 0, r: 0.7 });
-
-  // ── 로비: 서쪽 벽 제목 판 · 동쪽 벽 관 안내도(문 북쪽 조각), 남쪽 의자 ──
-  add({ kind: 'board', id: 'title', room: 'lobby', wall: true, w: 4.0, h: 2.4, ...onWall('lobby', 'W', 15) });
-  add({ kind: 'board', id: 'map', room: 'lobby', wall: true, w: 4.0, h: 2.4, ...onWall('lobby', 'E', 15), ref: { id: 'map' } });
-  add({ kind: 'bench', room: 'lobby', x: -4.8, z: 24.2, a: Math.PI / 2, r: 0.7 });
-  add({ kind: 'bench', room: 'lobby', x: 4.8, z: 24.2, a: -Math.PI / 2, r: 0.7 });
-
-  // ── 문 간판: 통로 가운데에 앞뒤로 — 그쪽에서 보면 건너편 관 이름 ──
-  for (const d of DOORS) {
-    const cx = (d.x0 + d.x1) / 2;
-    const cz = (d.z0 + d.z1) / 2;
-    const ns = d.x1 - d.x0 < d.z1 - d.z0; // 남북으로 긴 통로
-    for (const [side, other] of [[d.to, d.from], [d.from, d.to]]) {
-      const r = room(side);
-      const rc = r.shape === 'circle' ? { x: r.x, z: r.z } : { x: (r.x0 + r.x1) / 2, z: (r.z0 + r.z1) / 2 };
-      const a = ns ? (rc.z > cz ? 0 : Math.PI) : rc.x > cx ? Math.PI / 2 : -Math.PI / 2; // side 쪽을 봄
-      add({ kind: 'sign', room: side, x: cx + Math.sin(a) * 0.04, z: cz + Math.cos(a) * 0.04, a, text: ROOM_NAME[other] });
-    }
-  }
-
-  OBST = out.filter((o) => o.r > 0).map((o) => ({ x: o.x, z: o.z, r: o.r }));
-  return out;
-}
+// 덤프(블렌더 · 시험용): 막는 것 목록
+export const OBSTACLES = { circles: OBST_C, rects: OBST_R };
