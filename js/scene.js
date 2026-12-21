@@ -15,7 +15,12 @@ import * as P from './plan.js';
 // ── 파일 목록(빌드가 자동으로 고쳐 씀 — check_scene.py 가 실제 파일과 맞춰 봄) ──
 // <SCENE_FILES>
 export const SCENE_FILES = {
-  garden: [],
+  garden: [
+    {url: "garden.glb", bytes: 84560},
+    {url: "garden_lm.webp", bytes: 117904, lmScale: 2.97256},
+    {url: "tex/granite.webp", bytes: 85044},
+    {url: "tex/stone_panel.webp", bytes: 5126}
+  ],
   story: [],
   wall: [],
   room1000: [],
@@ -28,7 +33,7 @@ const BASE = new URL('../scene/', import.meta.url);
 // ── 공간마다 빛 분위기 ──
 // hemi: 움직이는 것의 바탕 빛(위 · 아래 색, 세기) · dir: 주 빛(색 · 세기 · 오는 쪽) · gain: 사진 밝기 · bg: 빈 곳 색
 const MOOD = {
-  garden: { sky: 0xf3eee4, ground: 0xc9bba3, hemi: 1.9, dir: 0xfff0d8, dirI: 1.6, from: [-0.32, 1, 0.38], gain: 1.0, bg: 0xe8e2d6 },
+  garden: { sky: 0xf3eee4, ground: 0xc9bba3, hemi: 1.9, dir: 0xfff0d8, dirI: 1.6, from: [-0.15, 0.866, 0.477], gain: 1.0, bg: 0xe8e2d6 },
   story: { sky: 0x8d8780, ground: 0x2a2724, hemi: 0.55, dir: 0xffe2bd, dirI: 0.9, from: [0.2, 1, 0.3], gain: 0.92, bg: 0x111012 },
   wall: { sky: 0xb4c2ff, ground: 0x2b2f52, hemi: 0.8, dir: 0xdfe6ff, dirI: 1.0, from: [-1, 0.5, 0], gain: 1.0, bg: 0x0d0f1c },
   room1000: { sky: 0x4a3a30, ground: 0x1a120d, hemi: 0.45, dir: 0xffc88e, dirI: 0.7, from: [0, 1, 0.2], gain: 0.8, bg: 0x070605 },
@@ -141,8 +146,49 @@ export function updateScene(dt, t, camera) {
 }
 
 // ───────────────────────── 구운 공간(glb) ─────────────────────────
-// 재질 이름(블렌더에서 붙임) → three.js 재질. tex = scene/tex/<tex>.webp(uv0), emit = 빛나는 면(빛 그림 없음)
-const MATS = {};
+// 재질 이름(블렌더에서 붙임) → three.js 재질. tex = scene/tex/<tex>.webp(uv0) × tint, color = 그림 없는 색(선형),
+// emit = 빛나는 면(빛 그림 없이 그 밝기 그대로), unlit = 빛 그림 없는 단색(차양 등). post_scene.py 가 materials.json 에서 씀
+// <MATS>
+const MATS = {
+  g_wall: { tex: 'stone_panel', tint: [1.0, 1.0, 1.0] },
+  g_floor: { tex: 'granite', tint: [2.6, 2.56, 2.48] },
+  g_step: { tex: 'granite', tint: [2.9, 2.86, 2.78] },
+  g_rim: { tex: 'stone_panel', tint: [0.86, 0.86, 0.85] },
+  g_basin: { tex: 'granite', tint: [0.55, 0.78, 0.74] },
+  g_cube: { tex: 'stone_panel', tint: [1.0, 1.0, 1.0] },
+  s_wall: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
+  s_floor: { tex: 'concrete', tint: [0.9, 1.08, 1.32] },
+  s_ceil: { color: [0.012, 0.012, 0.013] },
+  s_part: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
+  black: { color: [0.018, 0.018, 0.02] },
+  rail: { color: [0.03, 0.03, 0.032] },
+  w_wall: { tex: 'plaster_dark', tint: [0.62, 0.66, 1.25] },
+  w_floor: { tex: 'granite', tint: [0.62, 0.68, 1.25] },
+  w_ceil: { color: [0.01, 0.011, 0.02] },
+  w_cell: { color: [0.62, 0.64, 0.72] },
+  r_wall: { tex: 'clay_red', tint: [1.0, 1.0, 1.0] },
+  r_floor: { tex: 'wood_dark', tint: [0.9, 0.9, 0.9] },
+  r_dome: { color: [0.006, 0.0055, 0.005] },
+  r_ped: { color: [0.025, 0.021, 0.018] },
+  r_bench: { tex: 'wood_dark', tint: [1.2, 1.15, 1.1] },
+  l_wall: { tex: 'plaster_beige', tint: [1.3, 1.38, 1.55] },
+  l_floor: { tex: 'wood_oak', tint: [0.95, 0.95, 0.95] },
+  l_ceil: { tex: 'plaster_beige', tint: [1.5, 1.6, 1.8] },
+  l_sofa: { tex: 'fabric', tint: [1.4, 1.35, 1.25] },
+  l_wood: { tex: 'wood_oak', tint: [0.6, 0.55, 0.5] },
+  e_box: { emit: [2.2, 2.134, 2.046] },
+  e_cell: { emit: [2.236, 2.34, 2.6] },
+  e_line: { emit: [2.25, 2.4, 3.0] },
+  e_ceilgrid: { emit: [1.12, 1.216, 1.6] },
+  e_cove: { emit: [40.0, 24.8, 13.6] },
+  e_ring: { emit: [3.0, 1.98, 1.14] },
+  e_panel: { emit: [3.5, 3.01, 2.45] },
+  e_screen: { emit: [0.225, 0.23, 0.25] },
+  canopy0: { color: [0.15, 0.145, 0.138], unlit: true },
+  canopy1: { color: [0.105, 0.101, 0.096], unlit: true },
+  canopy2: { color: [0.072, 0.07, 0.067], unlit: true },
+};
+// </MATS>
 const texCache = new Map();
 function loadTex(url, srgb = true) {
   if (texCache.has(url)) return texCache.get(url);
@@ -178,33 +224,37 @@ async function loadBaked(id, group) {
   if (lm) {
     lm.wrapS = lm.wrapT = THREE.ClampToEdgeWrapping;
     lm.channel = 1;
-    lm.generateMipmaps = true;
+    lm.needsUpdate = true;
   }
-  const meta = files.find((f) => f.lmScale) || {};
   const parts = parseGlb(buf);
+  const cache = new Map();
   for (const part of parts) {
-    const mesh = new THREE.Mesh(part.geometry, await makeMaterial(part.material, lm, meta.lmScale || 1, id));
+    const hasLm = !!part.geometry.attributes.uv1 && !!lm;
+    const key = `${part.material}|${hasLm}`;
+    if (!cache.has(key)) cache.set(key, makeMaterial(part.material, hasLm ? lm : null, lmF ? lmF.lmScale : 1));
+    const mesh = new THREE.Mesh(part.geometry, await cache.get(key));
     mesh.name = part.name;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
+    mesh.userData.static = true;
     group.add(mesh);
   }
 }
 
-async function makeMaterial(name, lm, lmScale, id) {
+async function makeMaterial(name, lm, lmScale) {
   const key = name.replace(/\.\d+$/, '');
-  const spec = MATS[key] || { color: 0xbbb6ad };
+  const spec = MATS[key] || { color: [0.5, 0.5, 0.5] };
   if (spec.emit) {
-    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(spec.emit).multiplyScalar(spec.power || 1) });
+    const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(...spec.emit) });
     m.name = key;
     return m;
   }
-  const m = new THREE.MeshBasicMaterial({ color: spec.color ?? 0xffffff });
+  const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(...(spec.tint || spec.color || [1, 1, 1])) });
   m.name = key;
   if (spec.tex) m.map = await loadTex(new URL(`tex/${spec.tex}.webp`, BASE).href, true);
-  if (lm) {
+  if (lm && !spec.unlit) {
     m.lightMap = lm;
-    m.lightMapIntensity = Math.PI * lmScale; // three: indirectDiffuse += lightMap · intensity / π
+    m.lightMapIntensity = Math.PI * lmScale; // three: indirectDiffuse += lightMap · intensity / π → 구운 빛 그대로
   }
   return m;
 }
@@ -284,11 +334,19 @@ function parseGlb(buf) {
 }
 
 // ───────────────────────── 정원: 물 · 하늘 ─────────────────────────
+// 하늘 · 해 · 차양은 build_scene.py 와 같은 값(구운 빛과 물에 비친 모습이 맞게)
+const SKY = [0.72 * 4.0, 0.81 * 4.0, 0.95 * 4.0]; // 블렌더 하늘(선형) × 세기
+const SUN_TO = new THREE.Vector3(-0.15, 0.866, 0.477).normalize(); // 해 쪽(빛이 오는 쪽)
+const CANOPY = [
+  [11.0, 0.95, 0.2, 0.0],
+  [11.3, 1.25, 0.27, 21.0],
+  [11.6, 1.6, 0.34, 41.0],
+]; // 높이 · 간격 · 막대 폭 · 돌림(도)
 function addGardenExtras(group) {
   // 하늘(차양 구멍 사이로 보임) — 빛 계산 없이 밝게
   const sky = new THREE.Mesh(
     new THREE.PlaneGeometry(90, 80),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(0xeef3f6).multiplyScalar(1.4), side: THREE.DoubleSide, fog: false }),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(...SKY), side: THREE.DoubleSide, fog: false }),
   );
   sky.rotation.x = Math.PI / 2;
   sky.position.set(0, 16, 0);
@@ -308,15 +366,18 @@ function addGardenExtras(group) {
 export const WATER_Y = -0.04;
 
 function waterMaterial() {
+  const canopy = CANOPY.map((c) => `open *= layerOpen(o, r, ${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${c[2].toFixed(3)}, ${((c[3] * Math.PI) / 180).toFixed(5)});`).join('\n        ');
   const m = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
       uTime: { value: 0 },
       uCam: { value: new THREE.Vector3(0, 1.6, 8) },
-      uSky: { value: new THREE.Color(0xf4f1ea) },
-      uDeep: { value: new THREE.Color(0x6f7c76) },
-      uSun: { value: new THREE.Vector3(-0.32, 1, 0.38).normalize() },
+      uSky: { value: new THREE.Color(...SKY) },
+      uDeep: { value: new THREE.Color(0.018, 0.045, 0.042) },
+      uWall: { value: new THREE.Color(0.42, 0.4, 0.37) },
+      uCanopy: { value: new THREE.Color(0.06, 0.058, 0.055) },
+      uSun: { value: SUN_TO.clone() },
     },
     vertexShader: /* glsl */ `
       varying vec3 vW;
@@ -326,11 +387,28 @@ function waterMaterial() {
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uCam; uniform vec3 uSky; uniform vec3 uDeep; uniform vec3 uSun;
+      uniform float uTime; uniform vec3 uCam; uniform vec3 uSky; uniform vec3 uDeep; uniform vec3 uWall; uniform vec3 uCanopy; uniform vec3 uSun;
       varying vec3 vW;
       vec2 wave(vec2 p, vec2 d, float f, float s, float a) {
         float ph = dot(p, d) * f + uTime * s;
         return d * cos(ph) * a * f;
+      }
+      // 차양 한 겹(세 방향 막대) 사이로 하늘이 보이는 정도 — build_scene.py 와 같은 무늬
+      float bars(vec2 p, float ang, float sp, float w, float off) {
+        vec2 n = vec2(-sin(ang), cos(ang));
+        float d = dot(p, n) - off;
+        float f = abs(fract(d / sp + 0.5) - 0.5) * sp;
+        float aa = fwidth(d) * 0.8 + 0.015;
+        return smoothstep(w * 0.5 - aa, w * 0.5 + aa, f);
+      }
+      float layerOpen(vec3 o, vec3 r, float y, float sp, float w, float rot) {
+        vec2 p = o.xz + r.xz * ((y - o.y) / max(r.y, 0.02));
+        float res = 1.0;
+        for (int k = 0; k < 3; k++) {
+          float off = mod(float(k) * 0.37 + y, sp);
+          res *= bars(p, rot + float(k) * 1.0471976, sp, w, off);
+        }
+        return res;
       }
       void main() {
         vec2 p = vW.xz;
@@ -342,10 +420,15 @@ function waterMaterial() {
         vec3 v = normalize(uCam - vW);
         float fr = 0.02 + 0.98 * pow(1.0 - max(dot(n, v), 0.0), 5.0);
         vec3 r = reflect(-v, n);
-        vec3 refl = mix(uSky * 0.85, uSky * 1.25, smoothstep(0.0, 0.6, r.y));
-        float spec = pow(max(dot(r, uSun), 0.0), 220.0) * 6.0;
+        vec3 o = vW;
+        float open = 1.0;
+        ${canopy}
+        vec2 hp = o.xz + r.xz * ((11.0 - o.y) / max(r.y, 0.02));
+        float inside = step(abs(hp.x), 15.85) * step(abs(hp.y), 11.85);
+        vec3 refl = mix(uWall, mix(uCanopy, uSky, open), inside);
+        float spec = pow(max(dot(r, uSun), 0.0), 400.0) * 40.0 * open * inside;
         vec3 col = mix(uDeep, refl, fr) + spec;
-        float alpha = clamp(0.16 + fr * 0.8 + spec, 0.0, 0.92);
+        float alpha = clamp(0.42 + fr * 0.55 + spec, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
