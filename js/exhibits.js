@@ -177,8 +177,9 @@ export function layoutExhibits(D) {
   // 빛 상자 사진 고르기: 큰 판 → 세로 사진(빛 상자가 세로) → 공식 · 현장 사진 → 같은 멤버 혼자 사진이 겹치지 않게
   const seen = new Map();
   // 빛 상자 고르기 점수(낮을수록 먼저): 큰 판 · 단체(사용자 12-21 "KGMA · 멜론뮤직어워드 사진은 단체로") · 세로 · 공식 · 같은 멤버 겹침 덜함
-  const solo = (p) => !!(p.names && p.names.length === 1);
-  const score = (p) => (p.big ? 0 : 100) + (solo(p) ? 30 : 0) + (p.h >= p.w * 0.95 ? 0 : 20) + (KIND_RANK[p.kind] ?? 6) * 2 + (solo(p) ? (seen.get(p.names[0]) || 0) * 3 : 0);
+  // 혼자 사진: 해시태그로 한 명이거나, 해시태그가 없어도 눈으로 센 사람 수(people)가 1 — 사용자 12-21 '2024.08.20 미나미 단독 말고 단체'
+  const solo = (p) => !!((p.names && p.names.length === 1) || p.people === 1);
+  const score = (p) => (p.big ? 0 : 100) + (solo(p) ? 150 : 0) + (p.h >= p.w * 0.95 ? 0 : 20) + (KIND_RANK[p.kind] ?? 6) * 2 + (solo(p) ? (seen.get(p.names[0]) || 0) * 3 : 0);
   const best = (list) => {
     let b = null;
     for (const p of list) if (!b || score(p) < score(b) || (score(p) === score(b) && (byDate(p, b) || byId(p, b)) < 0)) b = p;
@@ -210,8 +211,8 @@ export function layoutExhibits(D) {
     const list = [];
     for (const d of days) {
       const pool = (eraPhotos.get(era.id) || []).filter((q) => free(q) && !clash(list, q));
-      // 그날 사진(설명의 행사 이름이 큰 날 글에 있는 것 먼저)
-      const same = pool.filter((q) => q.date === d.date);
+      // 그날 단체 사진(설명의 행사 이름이 큰 날 글에 있는 것 먼저) — 혼자 사진은 큰 날에 걸지 않음(사용자 12-21 '단독 말고 단체')
+      const same = pool.filter((q) => q.date === d.date && !solo(q));
       let p = null;
       if (same.length) {
         const top = Math.min(...same.map((q) => rel(d, q)));
@@ -219,7 +220,7 @@ export function layoutExhibits(D) {
       }
       // 없으면 ±3일 안 단체 사진(가까운 날 먼저)
       if (!p) {
-        const near = pool.filter((q) => q.members === '단체' && gapDays(q.date, d.date) <= 3);
+        const near = pool.filter((q) => !solo(q) && (q.members === '단체' || q.members === '여럿' || q.people >= 2) && gapDays(q.date, d.date) <= 3);
         const g0 = Math.min(...near.map((q) => gapDays(q.date, d.date)));
         p = best(near.filter((q) => gapDays(q.date, d.date) === g0));
       }
