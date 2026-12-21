@@ -130,7 +130,18 @@ const ROOM = 0.15;
 export const roomy = (x, z) => walkable(x, z) && walkable(x + ROOM, z) && walkable(x - ROOM, z) && walkable(x, z + ROOM) && walkable(x, z - ROOM);
 
 // 0.5m 격자 길 찾기(A*) — 문을 지나 다른 공간까지. 끝이 못 가는 곳(물 · 받침)이면 가장 가까운 설 자리로.
-const G = { x0: -31, z0: -37, nx: 136, nz: 148, c: 0.5 };
+// 격자 범위는 공간들(plan.SPACES)을 다 덮게 — 공간이 넓어져도(12-21 안원잘부관) 따라감
+const G = (() => {
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const s of SPACES) {
+    const b = s.shape === 'circle' ? [s.x - s.r, s.x + s.r, s.z - s.r, s.z + s.r] : [s.x0, s.x1, s.z0, s.z1];
+    x0 = Math.min(x0, b[0]); x1 = Math.max(x1, b[1]); z0 = Math.min(z0, b[2]); z1 = Math.max(z1, b[3]);
+  }
+  const c = 0.5;
+  const gx0 = Math.floor(x0) - 1;
+  const gz0 = Math.floor(z0) - 1;
+  return { x0: gx0, z0: gz0, nx: Math.ceil((x1 + 1 - gx0) / c), nz: Math.ceil((z1 + 1 - gz0) / c), c };
+})();
 let gridCache = null;
 let gridH = null; // 칸 높이(한 걸음 높이 차 검사)
 function grid() {

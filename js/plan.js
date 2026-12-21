@@ -18,7 +18,7 @@ export const SPACES = [
   { id: 'story', name: '1000일의 이야기', shape: 'rect', x0: -24, x1: 24, z0: -36, z1: -14, ceil: 6.5, mood: 'dark' },
   { id: 'wall', name: '빛의 벽', shape: 'rect', x0: 18, x1: 36, z0: -12, z1: 12, ceil: 12, mood: 'glow' },
   { id: 'room1000', name: '1000일 방', shape: 'circle', x: 0, z: 26, r: 10, ceil: 9, mood: 'dark' },
-  { id: 'lounge', name: '쉼터', shape: 'rect', x0: -30, x1: -18, z0: 2, z1: 14, ceil: 4.2, mood: 'warm' },
+  { id: 'lounge', name: '안원잘부관', shape: 'rect', x0: -42, x1: -18, z0: -10, z1: 14, ceil: 6, mood: 'studio' }, // 12-21 공사 중 → 서사관(사용자 '맛있게 · 하나도 빠짐없이')
 ];
 export const SPACE_NAME = Object.fromEntries(SPACES.map((s) => [s.id, s.name]));
 
@@ -28,7 +28,7 @@ export const DOORS = [
   { a: 'story', b: 'wall', x0: 18.5, x1: 22.5, z0: -15, z1: -11, h: DOOR_H },
   { a: 'garden', b: 'wall', x0: 15, x1: 19, z0: -2, z1: 2, h: DOOR_H },
   { a: 'garden', b: 'room1000', x0: -2, x1: 2, z0: 11, z1: 17, h: DOOR_H },
-  { a: 'garden', b: 'lounge', x0: -19, x1: -15, z0: 7, z1: 11, h: 3.2, closed: true }, // 안원잘부 라운지: 공사 중(사용자 12-21 — 1차 배포 뒤 서사 있는 관으로)
+  { a: 'garden', b: 'lounge', x0: -19, x1: -15, z0: 7, z1: 11, h: 3.2 }, // 안원잘부관 문(12-21 공사 중이던 것을 엶)
 ];
 
 // 이야기: 남북 칸막이 셋으로 뱀처럼 네 줄(서 → 동). 돌아 나가는 빈 곳은 4m
@@ -36,6 +36,7 @@ export const WALLS = [
   { id: 'p1', x0: -12 - WALL_T / 2, x1: -12 + WALL_T / 2, z0: -32, z1: -14, h: 4.6 },
   { id: 'p2', x0: -WALL_T / 2, x1: WALL_T / 2, z0: -36, z1: -18, h: 4.6 },
   { id: 'p3', x0: 12 - WALL_T / 2, x1: 12 + WALL_T / 2, z0: -32, z1: -14, h: 4.6 },
+  { id: 'aw-island', x0: -27 - WALL_T / 2, x1: -27 + WALL_T / 2, z0: -7, z1: -1, h: 3.2 }, // 안원잘부관 가운데 섬 벽(구석 판 넷)
 ];
 
 // 정원 서쪽 돌계단: 세 단(단마다 0.45m), 동쪽(물)으로 내려감. 맨 윗단은 서쪽 벽 면까지(뒤에 골이 생기지 않게)
@@ -134,9 +135,9 @@ export const CHAIRS = [];
   }
 }
 // 쉼터 소파 둘: 서쪽 벽 화면을 봄
-export const SOFAS = [
-  { x0: -24.6, x1: -23.6, z0: 4.5, z1: 7.5 },
-  { x0: -24.6, x1: -23.6, z0: 8.5, z1: 11.5 },
+export const SOFAS = [ // 안원잘부관 큰 화면(서벽) 앞 소파 둘
+  { x0: -34.5, x1: -33.5, z0: -1.6, z1: 1.4 },
+  { x0: -34.5, x1: -33.5, z0: 2.6, z1: 5.6 },
 ];
 for (const s of SOFAS) {
   OBST_R.push(s);
@@ -312,7 +313,26 @@ for (const [k, x] of [22.4, 27.2, 32.0].entries()) add({ id: `lb-wall-s${k + 1}`
 // 1000일 방: 가운데 받침 위 응원봉
 add({ id: 'stick', kind: 'pedestal', space: 'room1000', x: PEDESTAL.x, z: PEDESTAL.z, a: Math.PI, r: PEDESTAL.r, h: PEDESTAL.h, base: RAMP.h });
 // 쉼터: 서쪽 벽 화면(안원잘부 영상)
-add({ id: 'aw-screen', kind: 'screen', space: 'lounge', ...onX(-30, 8, 'E'), w: 4.4, h: 2.5, y: 1.9 });
+// 안원잘부관(서사관): 서벽 큰 화면 + 위 채널 이름 · 양옆 1000만 명예의 전당 TV 16 · 북벽 이야기 6장 · 남벽 본편 묶음 · 동벽 쇼츠 묶음 · 섬 벽 구석 4 · 바닥 구독자의 길 25 · 기념패 2
+add({ id: 'aw-screen', kind: 'screen', space: 'lounge', ...onX(-42, 2, 'E'), w: 6.0, h: 3.375, y: 2.75 });
+add({ id: 'aw-sign', kind: 'aw-sign', space: 'lounge', ...onX(-42, 2, 'E'), w: 6.0, h: 0.7, y: 5.15 });
+for (const [blk, zs] of [['n', [-8.4, -6.8, -5.2, -3.6]], ['s', [7.6, 9.2, 10.8, 12.4]]]) {
+  zs.forEach((z, c) => {
+    for (const [r, y] of [1.75, 2.65].entries()) add({ id: `aw-tv-${blk}${c}${r}`, kind: 'aw-tv', space: 'lounge', ...onX(-42, z, 'E'), w: 1.4, h: 0.79, y });
+  });
+}
+[-20.5, -24.2, -27.9, -31.6, -35.3, -39.0].forEach((x, i) => add({ id: `aw-chapter-${i + 1}`, kind: 'aw-chapter', space: 'lounge', order: i, ...onZ(x, -10, 'S'), w: 2.6, h: 2.0, y: 2.4 }));
+add({ id: 'aw-mains', kind: 'cluster', space: 'lounge', ...onZ(-30, 14, 'N'), len: 22.4, y0: 1.0, y1: 3.6 });
+add({ id: 'aw-shorts', kind: 'cluster', space: 'lounge', ...onX(-18, -1.5, 'W'), len: 15.2, y0: 0.9, y1: 4.3 });
+[['outing', -5.4, 'E'], ['tips', -2.6, 'E'], ['members', -2.6, 'W'], ['trivia', -5.4, 'W']].forEach(([what, z, look]) => add({ id: `aw-corner-${what}`, kind: 'aw-corner', space: 'lounge', what, ...onX(-27, z, look), w: 2.4, h: 1.8, y: 1.9 }));
+export const AW_PATH = { x0: -20.5, x1: -37.0, z: 9, n: 25 };
+for (let i = 0; i < AW_PATH.n; i++) add({ id: `aw-ring-${i}`, kind: 'aw-ring', space: 'lounge', i, x: AW_PATH.x0 + ((AW_PATH.x1 - AW_PATH.x0) * i) / (AW_PATH.n - 1), z: AW_PATH.z, a: -Math.PI / 2 });
+for (const i of [0, 10]) {
+  const x = AW_PATH.x0 + ((AW_PATH.x1 - AW_PATH.x0) * i) / (AW_PATH.n - 1);
+  add({ id: `aw-plaque-${i}`, kind: 'aw-plaque', space: 'lounge', ring: i, x, z: AW_PATH.z + 1.6, a: Math.PI, r: 0.4, h: 1.1 });
+  OBST_C.push({ x, z: AW_PATH.z + 1.6, r: 0.4 });
+}
+add({ id: 'aw-onair', kind: 'aw-onair', space: 'garden', ...onX(-16, 9, 'E'), w: 1.6, h: 0.6, y: 3.75 }); // 정원 쪽 문 위 ON AIR
 // 공간 이름 판: 정원에서 각 문 옆(작게)
 add({ id: 'sign-story', kind: 'sign', space: 'garden', to: 'story', ...onZ(-10.6, -12, 'S'), w: 1.6, h: 0.5, y: 2.6 });
 add({ id: 'sign-wall', kind: 'sign', space: 'garden', to: 'wall', ...onX(16, -3.9, 'W'), w: 1.6, h: 0.5, y: 2.6 });
