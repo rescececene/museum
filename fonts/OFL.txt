@@ -4,6 +4,9 @@
   Copyright 2021 The Gowun Batang Project Authors (https://github.com/yangheeryu/Gowun-Batang)
 - WalkSans.woff2 — Pretendard 를 줄인 판(예약된 글꼴 이름 때문에 이름을 바꿈)
   Copyright (c) 2023 Kil Hyung-jin (https://github.com/orioncactus/pretendard), with Reserved Font Name 'Pretendard'.
+- WalkPen.woff2 — 나눔손글씨 펜(Nanum Pen Script)을 방명록 글자만 남겨 줄인 판(예약된 글꼴 이름 때문에 이름을 바꿈)
+  Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic,
+  Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen.
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
