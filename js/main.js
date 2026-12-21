@@ -4,14 +4,14 @@ import * as THREE from 'three';
 import { dayAt, dateOf } from './days.js';
 import { SPAWN, SPACE_NAME, POOL, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
 import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront } from './walk.js';
-import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW } from './avatar.js';
+import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW, floorGlowMaterial, floorGlowGeometry, setFloorGlow, stepFloorGlow } from './avatar.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
 import { connect } from './net.js';
 import { createSound } from './sound.js';
 import { openVideo, closeVideo } from './yt.js';
 import { makeShareImage } from './share.js';
-import { dotTexture, contactShadowMaterial, contactShadowGeometry } from './gfx.js';
+import { dotTexture, contactShadowMaterial, contactShadowGeometry, floorGlowTexture, createBloom } from './gfx.js';
 import * as ui from './ui.js';
 import * as SC from './scene.js';
 import { DEV, WS_URL, STATS_URL, FAST, Q } from './config.js';
@@ -44,12 +44,62 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPr
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 SC.setupRenderer(renderer);
+renderer.info.autoReset = false; // 블룸을 켜면 한 프레임에 여러 번 그림 → 프레임마다 직접 세기
 canvas.addEventListener('webglcontextlost', (e) => e.preventDefault());
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#e8e2d6');
 const fovFor = () => (window.innerWidth < window.innerHeight ? 64 : 52); // 세로 화면은 옆이 좁아 조금 넓게
 const camera = new THREE.PerspectiveCamera(fovFor(), window.innerWidth / window.innerHeight, 0.1, 220);
 const camDist = DEV && Q.get('camdist') ? Number(Q.get('camdist')) : CAM_DIST;
+
+// ── 빛 번짐(블룸): 가볍게, 느리면 저절로 끔(?bloom=0 끔 · ?bloom=1 늘 켬) ──
+const BLOOM_Q = DEV ? Q.get('bloom') : null;
+const BLOOM_DEF = { strength: 0.5, radius: 0.6, threshold: 1.2 };
+const bloomVals = (sp) => (typeof SC.bloomFor === 'function' ? SC.bloomFor(sp) : SC.BLOOM && SC.BLOOM[sp]) || BLOOM_DEF;
+let bloom = null;
+let bloomOn = false;
+let bloomWhy = BLOOM_Q === '0' ? 'off' : 'loading';
+if (BLOOM_Q !== '0') {
+  createBloom(renderer, scene, camera, { mobile: isMobile })
+    .then((b) => {
+      bloom = b;
+      bloom.set(bloomVals(space));
+      bloom.snap();
+      if (bloomWhy === 'loading') {
+        bloomOn = true;
+        bloomWhy = 'on';
+      }
+    })
+    .catch((e) => {
+      console.warn('[main] 빛 번짐 없이(블룸)', e && e.message);
+      bloomWhy = 'error';
+    });
+}
+// 느리면 끔: 시작 3초 뒤부터 2초씩 재서 두 번 이어 평균이 한도(기본 45ms)보다 느리면
+const SLOW_MS = DEV && Q.get('bloomslow') ? Number(Q.get('bloomslow')) : 45;
+const perf = { t: 0, n: 0, sum: 0, bad: 0, fps: 0, fn: 0, ft: 0 };
+function watchSpeed(realDt) {
+  perf.fn++;
+  perf.ft += realDt;
+  if (perf.ft >= 1) {
+    perf.fps = perf.fn / perf.ft;
+    perf.fn = 0;
+    perf.ft = 0;
+  }
+  perf.t += realDt;
+  if (perf.t < 3 || !bloomOn || BLOOM_Q === '1') return;
+  perf.n++;
+  perf.sum += realDt;
+  if (perf.sum < 2) return;
+  const avg = (perf.sum / perf.n) * 1000;
+  perf.n = 0;
+  perf.sum = 0;
+  perf.bad = avg > SLOW_MS ? perf.bad + 1 : 0;
+  if (perf.bad >= 2) {
+    bloomOn = false;
+    bloomWhy = 'slow';
+  }
+}
 
 // ── 공간: 정원 먼저, 나머지는 뒤에서 ────────────────────────────
 const spaces = new Map(); // id → Group
@@ -114,6 +164,12 @@ scene.add(myGlow);
 const myShadow = new THREE.Mesh(contactShadowGeometry(), contactShadowMaterial());
 myShadow.renderOrder = 1;
 scene.add(myShadow);
+const myFloor = new THREE.Mesh(floorGlowGeometry(), floorGlowMaterial(floorGlowTexture())); // 응원봉이 바닥을 비춤(어두운 곳에서)
+myFloor.renderOrder = 1;
+scene.add(myFloor);
+// 공간마다 바닥 빛 세기: 어두운 이야기 · 1000일 방 · 밤 정원에선 은은히, 밝은 정원에선 거의 안 보이게
+const FLOOR_GLOW = { garden: 0.03, story: 0.36, wall: 0.14, room1000: 0.42, lounge: 0.08 };
+const floorGlowFor = (sp) => (sp === 'garden' && SC.NIGHT ? 0.3 : FLOOR_GLOW[sp] ?? 0.15);
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
@@ -259,12 +315,88 @@ function lightUp() {
   }, 8000);
 }
 
-// 내 별: 응원봉에서 천장 별 자리로 빛 하나가 날아감
-const flyer = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: '#ffe2b8', transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
-flyer.scale.setScalar(0.7);
+// 내 별: 응원봉 빛이 천천히 떠올라 천장 별이 됨 — 지나간 자리에 옅은 빛 꼬리, 닿으면 작게 반짝
+const flyer = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color: new THREE.Color('#ffe6d2').multiplyScalar(1.8), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+flyer.scale.setScalar(0.62);
 flyer.visible = false;
 scene.add(flyer);
 let fly = null;
+const TRAIL = 30;
+const trailPos = new Float32Array(TRAIL * 3);
+const trailCol = new Float32Array(TRAIL * 3);
+const trailGeo = new THREE.BufferGeometry();
+trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPos, 3));
+trailGeo.setAttribute('color', new THREE.BufferAttribute(trailCol, 3));
+const trail = new THREE.Points(trailGeo, new THREE.PointsMaterial({ size: 0.26, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+trail.frustumCulled = false;
+trail.visible = false;
+scene.add(trail);
+const SPARK = 18;
+const sparkPos = new Float32Array(SPARK * 3);
+const sparkCol = new Float32Array(SPARK * 3);
+const sparkVel = new Float32Array(SPARK * 3);
+const sparkGeo = new THREE.BufferGeometry();
+sparkGeo.setAttribute('position', new THREE.BufferAttribute(sparkPos, 3));
+sparkGeo.setAttribute('color', new THREE.BufferAttribute(sparkCol, 3));
+const spark = new THREE.Points(sparkGeo, new THREE.PointsMaterial({ size: 0.16, map: glowTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+spark.frustumCulled = false;
+spark.visible = false;
+scene.add(spark);
+let sparkT = -1;
+const TRAIL_C = [1.5, 1.2, 1.05]; // 따뜻한 분홍빛 금색(1 보다 밝아 번짐에 잡힘)
+function sparkle(at) {
+  for (let i = 0; i < SPARK; i++) {
+    const u = Math.random() * 2 - 1;
+    const th = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(1 - u * u);
+    const sp = 0.35 + Math.random() * 0.6;
+    sparkVel[i * 3] = r * Math.cos(th) * sp;
+    sparkVel[i * 3 + 1] = u * sp;
+    sparkVel[i * 3 + 2] = r * Math.sin(th) * sp;
+    sparkPos[i * 3] = at.x;
+    sparkPos[i * 3 + 1] = at.y;
+    sparkPos[i * 3 + 2] = at.z;
+  }
+  sparkT = 0;
+  spark.visible = true;
+}
+function stepTrail(dt) {
+  if (fly) {
+    for (let i = TRAIL - 1; i > 0; i--) for (let k = 0; k < 3; k++) trailPos[i * 3 + k] = trailPos[(i - 1) * 3 + k];
+    trailPos[0] = flyer.position.x;
+    trailPos[1] = flyer.position.y;
+    trailPos[2] = flyer.position.z;
+    for (let i = 0; i < TRAIL; i++) {
+      const f = (1 - i / TRAIL) ** 1.6 * (i === 0 ? 0 : 1);
+      for (let k = 0; k < 3; k++) trailCol[i * 3 + k] = TRAIL_C[k] * f * 0.55;
+    }
+    trail.visible = true;
+  } else if (trail.visible) {
+    let max = 0;
+    const k = Math.exp(-dt * 2.6);
+    for (let i = 0; i < TRAIL * 3; i++) max = Math.max(max, (trailCol[i] *= k));
+    if (max < 0.01) trail.visible = false;
+  }
+  trailGeo.getAttribute('position').needsUpdate = true;
+  trailGeo.getAttribute('color').needsUpdate = true;
+  if (sparkT >= 0) {
+    sparkT += dt;
+    const fade = Math.max(0, 1 - sparkT / 1.4);
+    for (let i = 0; i < SPARK; i++) {
+      for (let k = 0; k < 3; k++) {
+        sparkPos[i * 3 + k] += sparkVel[i * 3 + k] * dt;
+        sparkVel[i * 3 + k] *= Math.exp(-dt * 1.8);
+        sparkCol[i * 3 + k] = TRAIL_C[k] * fade * fade * (0.6 + 0.4 * Math.sin(sparkT * 18 + i));
+      }
+    }
+    sparkGeo.getAttribute('position').needsUpdate = true;
+    sparkGeo.getAttribute('color').needsUpdate = true;
+    if (sparkT > 1.4) {
+      sparkT = -1;
+      spark.visible = false;
+    }
+  }
+}
 function toVec(v) {
   return v && Number.isFinite(v.x) && Number.isFinite(v.y) && Number.isFinite(v.z) ? new THREE.Vector3(v.x, v.y, v.z) : null;
 }
@@ -290,15 +422,20 @@ function lightMine(n) {
   if (!to) return Promise.resolve();
   return new Promise((resolve) => {
     const from = avatar.userData.lantern(new THREE.Vector3());
-    const ctrl = from.clone().lerp(to, 0.5);
-    ctrl.y = Math.max(from.y, to.y) + 1.5;
+    // 먼저 손 위로 천천히 떠오르고(c1), 별 아래에서 부드럽게 닿음(c2)
+    const c1 = from.clone().add(new THREE.Vector3(0, 2.2, 0));
+    const c2 = to.clone().lerp(from, 0.18);
+    c2.y = to.y - 1.2;
+    for (let i = 0; i < TRAIL; i++) trailPos.set([from.x, from.y, from.z], i * 3);
     fly = {
       from,
       to,
-      ctrl,
+      c1,
+      c2,
       t: 0,
       resolve: () => {
         if (early) setMyStar(n); // 빛이 닿는 순간 내 별이 반짝
+        sparkle(to);
         resolve();
       },
     };
@@ -322,19 +459,21 @@ function snapshot(w, h) {
   cam.lookAt(0, 5.2, 30);
   const vis = new Map([...spaces].map(([id, g]) => [id, g.visible]));
   for (const [id, g] of spaces) g.visible = id === 'room1000' || id === 'garden';
-  const meVis = [avatar.visible, myGlow.visible, myShadow.visible];
-  avatar.visible = myGlow.visible = myShadow.visible = false; // 내 몸이 카메라 바로 앞을 가리지 않게(다른 관람객은 그대로)
+  const meVis = [avatar.visible, myGlow.visible, myShadow.visible, myFloor.visible];
+  avatar.visible = myGlow.visible = myShadow.visible = myFloor.visible = false; // 내 몸이 카메라 바로 앞을 가리지 않게(다른 관람객은 그대로)
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
-  renderer.render(scene, cam);
+  if (bloom && bloomOn) bloom.renderWith(cam, w, h);
+  else renderer.render(scene, cam);
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
   c.getContext('2d').drawImage(renderer.domElement, 0, 0, w, h);
   renderer.setPixelRatio(prr);
   renderer.setSize(size.x, size.y, false);
+  if (bloom) bloom.setSize(size.x, size.y);
   for (const [id, g] of spaces) g.visible = vis.get(id);
-  [avatar.visible, myGlow.visible, myShadow.visible] = meVis;
+  [avatar.visible, myGlow.visible, myShadow.visible, myFloor.visible] = meVis;
   return c;
 }
 
@@ -442,6 +581,7 @@ document.addEventListener('visibilitychange', () => {
 });
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
+  if (bloom) bloom.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.fov = fovFor();
   camera.updateProjectionMatrix();
@@ -685,14 +825,18 @@ function setSpace(sp) {
   ui.lightPanel(sp === 'room1000' && phase === 'visit', { total });
   if (sp === 'room1000') ui.hint(''); // 처음 안내가 남아 있으면 불빛 버튼과 겹치지 않게
   for (const [id, g] of spaces) g.visible = id === sp || neighbors(sp).includes(id);
+  if (bloom) bloom.set(bloomVals(sp));
+  setFloorGlow(floorGlowFor(sp));
 }
 
 setSpace(spaceAt(me.x, me.z) || 'garden');
 
 function loop(now) {
   requestAnimationFrame(loop); // 먼저 예약 — 아래에서 오류가 나도 화면이 멈추지 않게
-  const dt = Math.min(0.1, (now - last) / 1000);
+  const realDt = (now - last) / 1000;
+  const dt = Math.min(0.1, realDt);
   last = now;
+  if (!frozen) watchSpeed(Math.min(1, realDt));
   if (frozen) return;
   clock += dt;
   if (phase === 'visit') {
@@ -791,10 +935,12 @@ function loop(now) {
   avatar.rotation.y = me.a;
   myShadow.position.set(me.x, heightAt(me.x, me.z) + 0.02, me.z);
   myShadow.rotation.y = me.a;
+  stepFloorGlow(dt);
   avatar.userData.pose({ k: me.emoteK, t: me.emoteT, phase: walkPhase, walking: me.moving && !me.sitting });
   avatar.updateMatrixWorld();
   avatar.userData.lantern(lantern);
   myGlow.position.copy(lantern);
+  myFloor.position.set(lantern.x, heightAt(lantern.x, lantern.z) + 0.03, lantern.z);
   // 카메라: 사람 뒤 · 위에서 조금 내려다봄, 벽 · 칸막이 앞에서 멈춤
   const pitch = Math.min(0.95, Math.max(-0.35, (PITCH[space] ?? 0.28) + pitchOff));
   const dist = camDist * zoomMul;
@@ -806,12 +952,15 @@ function loop(now) {
   camSnap = false;
   camera.position.copy(camPos);
   camera.lookAt(cw.look.x, cw.look.y, cw.look.z);
-  // 날아가는 내 불빛
+  // 날아가는 내 불빛: 3.6초에 걸쳐 천천히 떠오름(살짝 흔들리며), 꼬리와 반짝
   if (fly) {
-    fly.t = Math.min(1, fly.t + dt / 2.4);
-    const e = fly.t * fly.t * (3 - 2 * fly.t);
-    const a = fly.from.clone().lerp(fly.ctrl, e);
-    flyer.position.copy(a.lerp(fly.ctrl.clone().lerp(fly.to, e), e));
+    fly.t = Math.min(1, fly.t + dt / 3.6);
+    const e = fly.t < 0.5 ? 4 * fly.t ** 3 : 1 - (-2 * fly.t + 2) ** 3 / 2;
+    const u = 1 - e;
+    const P = (k) => u * u * u * fly.from[k] + 3 * u * u * e * fly.c1[k] + 3 * u * e * e * fly.c2[k] + e * e * e * fly.to[k];
+    const sway = Math.sin(fly.t * 11) * 0.07 * (1 - e);
+    flyer.position.set(P('x') + sway, P('y'), P('z') + sway * 0.6);
+    flyer.scale.setScalar(0.5 + 0.12 * Math.sin(fly.t * 30));
     if (fly.t >= 1) {
       flyer.visible = false;
       const r = fly.resolve;
@@ -819,6 +968,7 @@ function loop(now) {
       r();
     }
   }
+  stepTrail(dt);
   if (markT >= 0) {
     markT += dt;
     const k = Math.min(1, markT / 0.25);
@@ -837,7 +987,11 @@ function loop(now) {
   } catch (e) {
     if (frames % 120 === 0) console.warn('[exhibits.update]', e);
   }
-  renderer.render(scene, camera);
+  renderer.info.reset();
+  if (bloom && bloomOn) {
+    bloom.update(dt);
+    bloom.render();
+  } else renderer.render(scene, camera);
   if (++soundTick % 20 === 0 && !MUTE) {
     // 정원 물소리: 물에 가까울수록(정원 밖에선 없음)
     const dx = Math.max(POOL.x0 - me.x, 0, me.x - POOL.x1);
@@ -926,6 +1080,11 @@ if (DEV) {
       }
     },
     spaceIds: () => SPACE_IDS.slice(),
+    bloom: () => ({ on: !!(bloom && bloomOn), why: bloomWhy, ...(bloom ? bloom.values() : {}) }),
+    fps: () => perf.fps,
+    floorGlow: () => floorGlowMaterial().opacity,
+    night: () => !!SC.NIGHT,
+    flying: () => !!fly || trail.visible || spark.visible,
     three: () => ({ scene, camera, avatar, renderer }), // 개발용: 장면 살펴보기
   };
 }

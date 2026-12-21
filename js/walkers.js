@@ -2,8 +2,8 @@
 // 받은 자리로 부드럽게 따라가고, 앉기 · 인사 · 박수를 보여 줌. 바닥 높이(계단 · 비탈)는 plan.heightAt.
 // 걷는 사람은 다음 신호(1.5초마다)가 올 때까지 바라보는 쪽으로 계속 걷는 것으로 어림(벽 · 전시물은 피해서).
 import * as THREE from 'three';
-import { avatarParts, shadowMaterial, tint, glassMaterial, poseParts, newPose, longHair, bodyScale, LANTERN, GLOW, HEAD_TOP, SIT_DROP } from './avatar.js';
-import { dotTexture, contactShadowMaterial, contactShadowGeometry } from './gfx.js';
+import { avatarParts, shadowMaterial, tint, glassMaterial, coreMaterial, floorGlowMaterial, floorGlowGeometry, poseParts, newPose, longHair, bodyScale, LANTERN, GLOW, HEAD_TOP, SIT_DROP } from './avatar.js';
+import { dotTexture, contactShadowMaterial, contactShadowGeometry, floorGlowTexture } from './gfx.js';
 import { move, heightAt } from './plan.js';
 import { followY, seatNear } from './walk.js';
 
@@ -33,11 +33,13 @@ export function createWalkers(scene) {
   const legsSit = mk(parts.legsSit, bodyMat);
   const legsFloor = mk(parts.legsFloor, bodyMat);
   const frame = mk(parts.frame, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const core = mk(parts.core, new THREE.MeshBasicMaterial({ color: '#ffe6ee' }));
+  const core = mk(parts.core, coreMaterial());
+  const floor = mk(floorGlowGeometry(), floorGlowMaterial(floorGlowTexture()));
+  floor.renderOrder = 1;
   const glass = mk(parts.glass, glassMaterial());
   glass.renderOrder = 2;
   const tinted = [upper, upperLong, armL, armR, legL, legR, legsSit, legsFloor];
-  const all = [...tinted, frame, core, glass, shadow];
+  const all = [...tinted, frame, core, glass, shadow, floor];
   const glowGeo = new THREE.BufferGeometry();
   const glowPos = new Float32Array(CAP * 3);
   glowGeo.setAttribute('position', new THREE.BufferAttribute(glowPos, 3));
@@ -110,6 +112,9 @@ export function createWalkers(scene) {
       core.setMatrixAt(i, m);
       glass.setMatrixAt(i, m);
       lp.copy(LANTERN).applyMatrix4(m);
+      // 바닥 빛: 응원봉 아래 바닥, 사람마다 다른 박자로 아주 천천히 숨 쉼
+      floor.setMatrixAt(i, m.makeTranslation(lp.x, heightAt(lp.x, lp.z) + 0.03, lp.z));
+      floor.setColorAt(i, c.setScalar(0.82 + 0.18 * Math.sin(clock * 1.3 + w.ph * 0.7)));
       glowPos[i * 3] = lp.x;
       glowPos[i * 3 + 1] = lp.y;
       glowPos[i * 3 + 2] = lp.z;

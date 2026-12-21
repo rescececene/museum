@@ -210,7 +210,27 @@ export function bodyScale(seed) {
 
 // 사람마다 아주 옅은 색 기운만(거의 검정)
 const INK = new THREE.Color('#090909');
-export const tint = (col, out = new THREE.Color()) => out.copy(INK).lerp(new THREE.Color(COLORS[((col % 8) + 8) % 8]), 0.014);
+// 색 기운은 넣지 않음: 빛 번짐을 켜면 마지막 톤 매핑이 아주 어두운 색의 작은 색 차이를 진하게 만듦(빨강 · 올리브) — 사람마다 다른 건 머리 모양 · 키로
+export const tint = (col, out = new THREE.Color()) => out.copy(INK);
+
+// 응원봉 속 빛: 1 보다 밝게(빛 번짐에 잡히게) — 화면엔 톤 매핑으로 분홍빛 흰색
+export const coreMaterial = () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffd9e4').multiplyScalar(2.4) });
+
+// 바닥 빛(응원봉이 발 근처 바닥을 분홍빛으로): 모두 한 재질 — 공간이 어두울수록 진하게(setFloorGlow)
+let floorMat = null;
+export function floorGlowMaterial(tex) {
+  if (!floorMat) floorMat = new THREE.MeshBasicMaterial({ map: tex, color: GLOW, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+  return floorMat;
+}
+let floorWant = 0;
+export function setFloorGlow(level) {
+  floorWant = level;
+}
+export function stepFloorGlow(dt) {
+  if (floorMat) floorMat.opacity += (floorWant - floorMat.opacity) * (1 - Math.exp(-dt * 2));
+  return floorMat ? floorMat.opacity : 0;
+}
+export const floorGlowGeometry = () => new THREE.PlaneGeometry(1.8, 1.8).rotateX(-Math.PI / 2);
 
 // 투명한 병 재질 — 속 빛이 비쳐 밝은 유리로 보이게
 export function glassMaterial() {
@@ -313,7 +333,7 @@ export function createAvatar(col = 0) {
   const legsSit = mesh(p.legsSit, body);
   const legsFloor = mesh(p.legsFloor, body);
   const frame = mesh(p.frame, new THREE.MeshLambertMaterial({ vertexColors: true }));
-  const core = mesh(p.core, new THREE.MeshBasicMaterial({ color: '#ffe6ee' }));
+  const core = mesh(p.core, coreMaterial());
   const glass = mesh(p.glass, glassMaterial());
   glass.renderOrder = 2;
   const pose = newPose();
