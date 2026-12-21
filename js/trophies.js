@@ -6,7 +6,7 @@
 // 크기: m, 받침 바닥 y=0, 앞 +z, 가운데 x=0 · z=0(칸 안 · 높이 0.5~0.66m)
 
 // ───────────────────────────── 계산(화면 없이) ─────────────────────────────
-export const TROPHY_KINDS = ['tma', 'kgma', 'ska', 'aaa', 'mama', 'kwda', 'mma', 'cup'];
+export const TROPHY_KINDS = ['tma', 'kgma', 'ska', 'aaa', 'mama', 'kwda', 'mma', 'fba', 'yba', 'kexpo', 'ama', 'cup'];
 const KIND_RULES = [
   [/더팩트|THE FACT/i, 'tma'],
   [/코리아 그랜드|KGMA/i, 'kgma'],
@@ -15,6 +15,10 @@ const KIND_RULES = [
   [/^MAMA\b/i, 'mama'],
   [/케이 월드 드림|K-?WORLD DREAM/i, 'kwda'],
   [/멜론|MELON/i, 'mma'],
+  [/퍼스트\s?브랜드|FIRST BRAND/i, 'fba'],
+  [/올해의\s?브랜드/, 'yba'], // 사용자가 준 사진이 퍼스트브랜드와 같은 트로피 → 같은 모양, 글만 자료대로
+  [/한류\s?엑스포|K-?EXPO|뉴시스/i, 'kexpo'],
+  [/아시아 모델|ASIA MODEL/i, 'ama'],
 ];
 export function trophyKind(event) {
   const s = String(event || '');
@@ -46,6 +50,16 @@ export function trophyText(kind, a) {
       return { logo: 'KWDA', title: [y, 'K-WORLD', 'DREAM', 'AWARDS'], plate: [a.name, 'RESCENE'] };
     case 'mma':
       return { logo: 'MMA', strip: 'Melon Music Awards', year: y };
+    case 'fba':
+      return { lines: ['FIRST', 'BRAND', 'AWARDS', y] }; // 실물 앞면: 작은 표지 + FIRST BRAND AWARDS 해(이름판 없음)
+    case 'yba': {
+      const lines = [a.event, a.name, 'RESCENE', y]; // 영문 이름은 자료에 없으니 쓰지 않음
+      return { lines, plate: [a.name, 'RESCENE'] };
+    }
+    case 'kexpo':
+      return { logo: 'K-EXPO', plate: [a.name, 'RESCENE', a.event] };
+    case 'ama':
+      return { logo: 'Asia Model Awards', plate: [a.name, 'RESCENE', dotDate(a.date), a.event] }; // 사진의 회차 · 다른 해 · 주최 줄은 뺌
     default:
       return {};
   }
@@ -133,11 +147,13 @@ export const MATS = {
   blueGlass: { c: '#1a2fb4', metal: 0, gloss: 0.9, glass: 1 }, // 파란 유리(KWDA)
   clearGlass: { c: '#a9b9cf', metal: 0, gloss: 0.9, glass: 1 }, // 맑은 유리(KWDA 아래)
   flame: { c: '#e5421d', metal: 0, gloss: 0.25 }, // KGMA 잔 안 불꽃
+  white: { c: '#efeeea', metal: 0, gloss: 0.3 }, // 흰 받침(퍼스트브랜드)
+  marble: { c: '#18181c', metal: 0, gloss: 0.7 }, // 검은 대리석 받침(K-EXPO)
   cupGold: { c: '#d4a95a', metal: 0.85, gloss: -1 }, // 예전 트로피(shadeMat 0.85 그대로)
   cupBlack: { c: '#18181b', metal: 0.85, gloss: -1 },
 };
 // 그림 면(캔버스): 시상식마다 같은 것(로고)과 상마다 다른 것(이름판)
-export const FACES = ['tma.face', 'tma.year', 'tma.name', 'kgma.band', 'kgma.name', 'ska.front', 'aaa.logo', 'aaa.name', 'mama.face', 'mama.name', 'kwda.front', 'kwda.side', 'mma.front'];
+export const FACES = ['tma.face', 'tma.year', 'tma.name', 'kgma.band', 'kgma.name', 'ska.front', 'aaa.logo', 'aaa.name', 'mama.face', 'mama.name', 'kwda.front', 'kwda.side', 'mma.front', 'fba.front', 'kexpo.glass', 'kexpo.base', 'ama.name'];
 const CUTOUT = new Set(['tma.year']); // 그림 밖은 뚫림(숫자 모양)
 
 // ───────────────────────────── 모양 자료(사진에서 딴 것) ─────────────────────────────
@@ -166,8 +182,13 @@ const TMA = {
   year: { w: 0.1603, h: 0.0457 },
   plate: { w: 0.2384, h: 0.2435 },
 };
+// 퍼스트브랜드: 사진(손에 든 채 8° 기움을 바로잡아)에서 잰 비율 — 전체 높이 1 기준
+const FBA = { w: 0.185, h: 0.335, d: 0.11, cap: 0.022, sw: 0.14, sd: 0.085 };
+// K-EXPO 유리(앞에서 본 사다리꼴: 아래 좁고 위 넓음, 윗변은 오른쪽이 높음) · 깊이 — 높이 1 기준
+const KEXPO_GLASS = { pts: [[-0.065, 0.27], [0.065, 0.27], [0.135, 0.79], [-0.135, 0.735]], d: 0.09, x0: -0.135, y0: 0.27, x1: 0.135, y1: 0.79 };
+const AMA_PLATE = 1.24; // 아시아 모델 받침 앞 이름판이 감싸는 각(라디안)
 // 트로피 높이(m) — 실물 비율에 맞춰 칸(1.32m) 안에서 보기 좋은 크기
-const HEIGHT = { tma: 0.62, kgma: 0.66, ska: 0.52, aaa: 0.6, mama: 0.62, kwda: 0.52, mma: 0.5, cup: 0.4875 };
+const HEIGHT = { tma: 0.62, kgma: 0.66, ska: 0.52, aaa: 0.6, mama: 0.62, kwda: 0.52, mma: 0.5, fba: 0.6, yba: 0.6, kexpo: 0.62, ama: 0.6, cup: 0.4875 };
 
 // ───────────────────────────── 모양(THREE) ─────────────────────────────
 const shapeCache = new WeakMap();
@@ -463,6 +484,82 @@ function makeShape(THREE, kind) {
     const [front, rest] = split(g, (nx, ny, nz) => nz > 0.98);
     add(planar(front, -W / 2, 0, W / 2, H), 'green', 'mma.front');
     add(rest, 'green');
+  } else if (kind === 'fba' || kind === 'yba') {
+    // 대한민국 퍼스트브랜드 대상: 흰 네모 받침(세운 판, 은빛 테 — 앞면에 작은 표지 + FIRST BRAND AWARDS 해) · 위에 얇은 금판 ·
+    // 그 위로 칼날처럼 솟은 금빛 세모 뿔(왼쪽 모서리는 곧게 서고 오른쪽이 비스듬히 끝으로 모임 — 꼭짓점이 왼쪽 위)
+    const bw = FBA.w * H;
+    const bh = FBA.h * H;
+    const bd = FBA.d * H;
+    const block = slab([[-bw / 2, 0], [bw / 2, 0], [bw / 2, bh], [-bw / 2, bh]], bd, 0.004);
+    const [front, rest] = split(block, (nx, ny, nz) => nz > 0.98);
+    add(planar(front, -bw / 2, 0, bw / 2, bh), 'white', 'fba.front');
+    add(rest, 'silver');
+    const ch = FBA.cap * H;
+    add(box(bw * 0.86, ch, bd * 0.8, 0, bh, 0), 'goldSoft');
+    const y0 = bh + ch;
+    const sw = FBA.sw * H;
+    const sd = FBA.sd * H;
+    const P1 = [-sw / 2, y0, -sd / 2];
+    const P2 = [sw / 2, y0, -sd / 2];
+    const P3 = [-sw / 2 + sw * 0.7, y0, sd / 2]; // 앞 모서리는 오른쪽 가까이 — 앞에서 보면 왼쪽 면이 넓고 오른쪽 면이 좁음(사진)
+    const A = [-sw / 2 + sw * 0.06, H, -sd * 0.12];
+    const tri = [...P1, ...P3, ...A, ...P3, ...P2, ...A, ...P2, ...P1, ...A, ...P1, ...P2, ...P3];
+    const sg = new THREE.BufferGeometry();
+    sg.setAttribute('position', new THREE.Float32BufferAttribute(tri, 3));
+    sg.computeVertexNormals();
+    add(sg, 'goldSoft');
+  } else if (kind === 'kexpo') {
+    // 뉴시스 한류엑스포(K-EXPO, 사용자가 준 그림 — 반짝이 · 빛 번짐 연출은 빼고 모양만): 위 금 입체 글자 K-EXPO + X 에서 왼쪽 아래로 휘는 금 띠 ·
+    // 아래로 좁아지는 V자 맑은 유리(가장자리 금 테 · 안쪽 금 줄기) · 검은 대리석 네모 받침 위 금 테 얇은 판 · 받침 앞 금 글씨 이름판(자료)
+    const bw = 0.32 * H;
+    const bh = 0.25 * H;
+    const bd = 0.3 * H;
+    const base = slab([[-bw / 2, 0], [bw / 2, 0], [bw / 2, bh], [-bw / 2, bh]], bd, 0.004);
+    const [front, rest] = split(base, (nx, ny, nz) => nz > 0.98);
+    add(planar(front, -bw / 2, 0, bw / 2, bh), 'marble', 'kexpo.base');
+    add(rest, 'marble');
+    add(box(0.25 * H, 0.02 * H, 0.22 * H, 0, bh, 0), 'gold');
+    add(box(0.21 * H, 0.004, 0.18 * H, 0, bh + 0.02 * H, 0), 'black');
+    const G = KEXPO_GLASS;
+    const gpts = G.pts.map(([x, y]) => [x * H, y * H]);
+    const glass = slab(gpts, G.d * H, 0.003);
+    const [gf, gr] = split(glass, (nx, ny, nz) => nz > 0.98);
+    add(planar(gf, G.x0 * H, G.y0 * H, G.x1 * H, G.y1 * H), 'clearGlass', 'kexpo.glass');
+    add(gr, 'clearGlass');
+    for (const g of kexpoLogo(THREE, H)) add(g, 'gold');
+  } else if (kind === 'ama') {
+    // 아시아 모델 어워즈(사진): 금 구슬 머리 · 왼쪽으로 뻗은 팔과 오른쪽 위로 치켜든 팔이 각지게 접힌 띠 · 아래로 뾰족하게 모이는 몸(접힌 판 둘) ·
+    // 작은 금 목 · 위가 좁은 금 원뿔대 받침 + 아래 넓은 금 테 · 앞면 금빛 이름판(자료)
+    const P = (x, y, z = 0) => [x * H, y * H, z * H];
+    add(new THREE.CylinderGeometry(0.165 * H, 0.165 * H, 0.05 * H, 44).translate(0, 0.025 * H, 0), 'gold');
+    const y0 = 0.05 * H;
+    const y1 = 0.3 * H;
+    const r0 = 0.148 * H;
+    const r1 = 0.087 * H;
+    add(new THREE.CylinderGeometry(r1, r0, y1 - y0, 44, 1, true).translate(0, (y0 + y1) / 2, 0), 'gold');
+    add(new THREE.CircleGeometry(r1, 44).rotateX(-Math.PI / 2).translate(0, y1, 0), 'gold');
+    const rAt = (y) => r0 + ((r1 - r0) * (y - y0)) / (y1 - y0);
+    const pa = 0.085 * H;
+    const pb = 0.272 * H;
+    add(new THREE.CylinderGeometry(rAt(pb) + 0.0016, rAt(pa) + 0.0016, pb - pa, 18, 1, true, -AMA_PLATE / 2, AMA_PLATE).translate(0, (pa + pb) / 2, 0), 'goldSoft', 'ama.name');
+    add(new THREE.CylinderGeometry(0.045 * H, 0.06 * H, 0.014 * H, 28).translate(0, y1 + 0.007 * H, 0), 'gold');
+    add(new THREE.SphereGeometry(0.03 * H, 18, 12).scale(1, 0.85, 1).translate(0, y1 + 0.032 * H, 0), 'gold');
+    const fig = [
+      // 몸: 접힌 판 둘(가운데 접힌 줄이 앞으로) — 아래 한 점으로 모임
+      [P(-0.055, 0.74, -0.012), P(0.03, 0.8, 0.028), P(0.004, 0.352)],
+      [P(0.03, 0.8, 0.028), P(0.11, 0.725, -0.014), P(0.004, 0.352)],
+      // 왼팔: 끝이 왼쪽으로 뾰족(살짝 뒤로)
+      [P(-0.148, 0.908, -0.02), P(0.035, 0.852, 0.014), P(0.0, 0.778, 0.016)],
+      // 오른팔: 오른쪽 위로 치켜듦(끝이 가장 높음)
+      [P(0.13, 1.0, -0.024), P(-0.017, 0.835, 0.01), P(0.052, 0.752, 0.012)],
+    ];
+    const fpos = [];
+    for (const [a, b, c] of fig) fpos.push(...a, ...b, ...c);
+    const fg = new THREE.BufferGeometry();
+    fg.setAttribute('position', new THREE.Float32BufferAttribute(fpos, 3));
+    fg.computeVertexNormals();
+    add(fg, 'gold');
+    add(new THREE.SphereGeometry(0.036 * H, 20, 14).translate(-0.023 * H, 0.942 * H, 0), 'gold');
   } else {
     // 예전 금빛 트로피 그대로(exhibits.js 의 옛 모양 · 1.25배)
     const k = 1.25;
@@ -476,6 +573,90 @@ function makeShape(THREE, kind) {
   let tris = 0;
   for (const p of parts) tris += p.geo.getAttribute('position').count / 3;
   return { kind, parts, h: H, tris };
+}
+
+// K-EXPO 금 입체 글자: 굵은 각진 글자(K · - · E · X · P · O, X 는 '/' 획이 더 높이) + X 아래에서 왼쪽 아래로 휘어 K 밑까지 가는 띠.
+// 글자 높이 hl, 왼쪽 아래 = K 바닥 왼쪽, 오른쪽으로 살짝 올라가게(4°)
+function kexpoLogo(THREE, H) {
+  const V2 = (x, y) => new THREE.Vector2(x, y);
+  const hl = 0.088 * H;
+  const dep = 0.022 * H;
+  const shapes = [];
+  const poly = (pts, dx) => shapes.push(new THREE.Shape(pts.map(([x, y]) => V2((x + dx) * hl, y * hl))));
+  const rect = (x0, y0, x1, y1, dx) => poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], dx);
+  let x = 0;
+  rect(0, 0, 0.27, 1, x); // K
+  poly([[0.2, 0.4], [0.5, 0.4], [0.8, 1], [0.5, 1]], x);
+  poly([[0.5, 0], [0.8, 0], [0.5, 0.58], [0.24, 0.48]], x);
+  x += 0.86;
+  rect(0, 0.38, 0.36, 0.6, x); // -
+  x += 0.44;
+  rect(0, 0, 0.27, 1, x); // E
+  rect(0, 0.76, 0.62, 1, x);
+  rect(0, 0.39, 0.55, 0.61, x);
+  rect(0, 0, 0.62, 0.24, x);
+  x += 0.68;
+  const xX = x; // X
+  poly([[0, 1.0], [0.28, 1.0], [0.85, 0], [0.57, 0]], x);
+  poly([[0, 0], [0.28, 0], [0.95, 1.35], [0.67, 1.35]], x);
+  x += 0.99;
+  rect(0, 0, 0.27, 1, x); // P
+  {
+    const cx = (x + 0.38) * hl;
+    const cy = 0.71 * hl;
+    const sh = new THREE.Shape();
+    sh.moveTo(x * hl, 0.42 * hl);
+    sh.lineTo(cx, 0.42 * hl);
+    sh.absarc(cx, cy, 0.29 * hl, -Math.PI / 2, Math.PI / 2, false);
+    sh.lineTo(x * hl, 1.0 * hl);
+    sh.lineTo(x * hl, 0.42 * hl);
+    const hole = new THREE.Path();
+    hole.moveTo((x + 0.27) * hl, 0.58 * hl);
+    hole.lineTo((x + 0.27) * hl, 0.84 * hl);
+    hole.lineTo(cx, 0.84 * hl);
+    hole.absarc(cx, cy, 0.13 * hl, Math.PI / 2, -Math.PI / 2, true);
+    hole.lineTo((x + 0.27) * hl, 0.58 * hl);
+    sh.holes.push(hole);
+    shapes.push(sh);
+  }
+  x += 0.74;
+  {
+    const sh = new THREE.Shape(); // O
+    sh.absellipse((x + 0.41) * hl, 0.5 * hl, 0.41 * hl, 0.5 * hl, 0, Math.PI * 2, false);
+    const hole = new THREE.Path();
+    hole.absellipse((x + 0.41) * hl, 0.5 * hl, 0.16 * hl, 0.26 * hl, 0, Math.PI * 2, true);
+    sh.holes.push(hole);
+    shapes.push(sh);
+  }
+  // 띠: X 아래(왼쪽 획 밑)에서 왼쪽 아래로 휘어 K 밑까지(2차 곡선, 두께 0.24)
+  const B = (t) => {
+    const p0 = [xX + 0.1, 0.06];
+    const p1 = [xX - 0.35, -0.95];
+    const p2 = [-0.04, -0.98];
+    const u = 1 - t;
+    return [u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]];
+  };
+  const up = [];
+  const dn = [];
+  for (let i = 0; i <= 16; i++) {
+    const t = i / 16;
+    const p = B(t);
+    const a = B(Math.max(0, t - 0.01));
+    const b = B(Math.min(1, t + 0.01));
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const nx = -(b[1] - a[1]) / l;
+    const ny = (b[0] - a[0]) / l;
+    up.push([p[0] + nx * 0.12, p[1] + ny * 0.12]);
+    dn.push([p[0] - nx * 0.12, p[1] - ny * 0.12]);
+  }
+  poly([...up, ...dn.reverse()], 0);
+  const bev = 0.0018;
+  return shapes.map((sh) =>
+    new THREE.ExtrudeGeometry(sh, { depth: dep - bev * 2, bevelEnabled: true, bevelThickness: bev, bevelSize: bev, bevelOffset: -bev, bevelSegments: 1, curveSegments: 10 })
+      .translate(0, 0, -dep / 2 + bev)
+      .rotateZ(0.07)
+      .translate(-0.165 * H, 0.855 * H, 0),
+  );
 }
 
 // TMA 판 앞면 그림 범위(높이 H 기준 m)
@@ -658,14 +839,19 @@ function faceSize(face) {
     'kwda.front': [0.22 * HEIGHT.kwda, 0.86 * HEIGHT.kwda],
     'kwda.side': [0.08, 0.3],
     'mma.front': [0.344 * HEIGHT.mma, HEIGHT.mma],
+    'fba.front': [FBA.w * HEIGHT.fba, FBA.h * HEIGHT.fba],
+    'kexpo.glass': [(KEXPO_GLASS.x1 - KEXPO_GLASS.x0) * HEIGHT.kexpo, (KEXPO_GLASS.y1 - KEXPO_GLASS.y0) * HEIGHT.kexpo],
+    'kexpo.base': [0.32 * HEIGHT.kexpo, 0.25 * HEIGHT.kexpo],
+    'ama.name': [0.118 * AMA_PLATE * HEIGHT.ama, 0.187 * HEIGHT.ama],
   };
   return S[face];
 }
 // 상마다 다른 그림인지(이름판) — 같은 것은 한 번만 그림
-const PER_AWARD = new Set(['tma.name', 'kgma.name', 'ska.front', 'aaa.name', 'mama.name', 'kwda.front']);
+const PER_AWARD = new Set(['tma.name', 'kgma.name', 'ska.front', 'aaa.name', 'mama.name', 'kwda.front', 'kexpo.base', 'ama.name']);
 function faceKey(face, kind, t) {
   if (PER_AWARD.has(face)) return `${face}|${JSON.stringify(t)}`;
   if (face === 'tma.face' || face === 'tma.year' || face === 'mma.front') return `${face}|${t.year || t.bar}`;
+  if (face === 'fba.front') return `${face}|${t.lines.join(' ')}`;
   return face;
 }
 
@@ -1222,6 +1408,142 @@ const PAINT = {
     g.fillText(t.year, 0, 0);
     g.restore();
   },
+  'fba.front'(g, W, H, t, F) {
+    // 흰 판 + 은빛 테 · 가운데 위 작은 표지(가늘고 긴 뿔 — 트로피 모양) · 아래 FIRST / BRAND / AWARDS / 해(회색, 글자 사이 넓게)
+    grain(g, W, H, '#f2f1ed', 113, { lines: false, dots: 0.01 });
+    const rim = Math.max(2, W * 0.05);
+    g.strokeStyle = '#a7abb2';
+    g.lineWidth = rim;
+    g.strokeRect(rim / 2, rim / 2, W - rim, H - rim);
+    g.strokeStyle = 'rgba(255,255,255,0.7)';
+    g.lineWidth = Math.max(1, W * 0.008);
+    g.strokeRect(rim * 1.05, rim * 1.05, W - rim * 2.1, H - rim * 2.1);
+    const cx = W * 0.5;
+    g.fillStyle = '#8c9097';
+    g.beginPath();
+    g.moveTo(cx - W * 0.035, H * 0.39);
+    g.lineTo(cx + W * 0.045, H * 0.39);
+    g.lineTo(cx - W * 0.028, H * 0.15);
+    g.closePath();
+    g.fill();
+    g.fillStyle = '#7d8188';
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    spaced(g, W * 0.012);
+    t.lines.forEach((s, i) => {
+      fitFont(g, s, 400, H * 0.058, F.SERIF, W * 0.72);
+      g.fillText(s, cx + W * 0.006, H * (0.5 + i * 0.07));
+    });
+    spaced(g, 0);
+  },
+  'kexpo.glass'(g, W, H) {
+    // 맑은 유리(옅은 회청) + 가장자리 금 테 · 안쪽 금 줄기(아래 가운데에서 위로 갈라짐) — 금은 금박(셰이더가 금속으로)
+    const bg = g.createLinearGradient(0, 0, W, 0);
+    bg.addColorStop(0, '#c3ccd8');
+    bg.addColorStop(0.45, '#e3e8ee');
+    bg.addColorStop(1, '#bfc8d4');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+    const G = KEXPO_GLASS;
+    const U = (x) => ((x - G.x0) / (G.x1 - G.x0)) * W;
+    const V = (y) => ((G.y1 - y) / (G.y1 - G.y0)) * H;
+    const [bl, br, tr, tl] = G.pts;
+    const lines = () => {
+      g.beginPath();
+      g.moveTo(U(bl[0]), V(bl[1]));
+      g.lineTo(U(tl[0]), V(tl[1]));
+      g.moveTo(U(br[0]), V(br[1]));
+      g.lineTo(U(tr[0]), V(tr[1]));
+      g.moveTo(U(tl[0]), V(tl[1]));
+      g.lineTo(U(tr[0]), V(tr[1]));
+      const c = [U(0), V(G.y0) - H * 0.01];
+      for (const [ex, ey, kx, ky] of [[-0.1, 0.7, -0.06, 0.45], [0.05, 0.77, 0.03, 0.5], [0.1, 0.75, 0.08, 0.5]]) {
+        g.moveTo(c[0], c[1]);
+        g.quadraticCurveTo(U(kx), V(ky), U(ex), V(ey));
+      }
+    };
+    g.lineCap = 'round';
+    g.lineWidth = Math.max(2, W * 0.03);
+    g.strokeStyle = '#d9b34c';
+    lines();
+    g.stroke();
+    foil(g, () => {
+      lines();
+      g.stroke();
+    });
+  },
+  'kexpo.base'(g, W, H, t, F) {
+    // 검은 대리석(옅은 회색 · 금 결과 점) + 금 글씨 이름판(자료 그대로)
+    g.fillStyle = '#141417';
+    g.fillRect(0, 0, W, H);
+    const r = rng(131);
+    for (let k = 0; k < 7; k++) {
+      g.beginPath();
+      let x = r() * W;
+      let y = 0;
+      g.moveTo(x, y);
+      while (y < H) {
+        x += (r() - 0.5) * W * 0.12;
+        y += H * (0.05 + r() * 0.1);
+        g.lineTo(x, y);
+      }
+      g.strokeStyle = r() < 0.7 ? `rgba(160,160,170,${0.05 + r() * 0.08})` : `rgba(200,160,70,${0.08 + r() * 0.1})`;
+      g.lineWidth = Math.max(1, W * (0.002 + r() * 0.004));
+      g.stroke();
+    }
+    for (let k = 0; k < 160; k++) {
+      g.fillStyle = r() < 0.5 ? 'rgba(210,170,80,0.35)' : 'rgba(255,255,255,0.12)';
+      g.fillRect(r() * W, r() * H, 1, 1);
+    }
+    const [name, artist, event] = t.plate;
+    const txt = () => {
+      g.textAlign = 'center';
+      g.textBaseline = 'alphabetic';
+      fitFont(g, name, 700, H * 0.11, F.SANS, W * 0.8);
+      g.fillText(name, W / 2, H * 0.42);
+      spaced(g, W * 0.012);
+      fitFont(g, artist, 700, H * 0.095, F.SANS, W * 0.7);
+      g.fillText(artist, W / 2, H * 0.58);
+      spaced(g, 0);
+      fitFont(g, event, 500, H * 0.07, F.SANS, W * 0.8);
+      g.fillText(event, W / 2, H * 0.72);
+    };
+    g.fillStyle = GOLD_INK(g, H * 0.3, H * 0.75);
+    txt();
+    foil(g, txt);
+  },
+  'ama.name'(g, W, H, t, F) {
+    // 옅은 금 이름판(받침 원뿔대 앞): 작은 표지 · Asia Model Awards · 상 이름 · RESCENE · 날짜 · 시상식 이름(자료)
+    grain(g, W, H, '#e8cd85', 139, { lines: true, dots: 0.02 });
+    g.strokeStyle = 'rgba(120,90,30,0.55)';
+    g.lineWidth = Math.max(1, W * 0.012);
+    g.strokeRect(W * 0.05, H * 0.04, W * 0.9, H * 0.92);
+    g.fillStyle = '#8a6a22';
+    const ix = W / 2;
+    g.beginPath();
+    g.arc(ix, H * 0.085, H * 0.018, 0, Math.PI * 2);
+    g.fill();
+    g.beginPath();
+    g.moveTo(ix - W * 0.05, H * 0.11);
+    g.lineTo(ix + W * 0.06, H * 0.095);
+    g.lineTo(ix + W * 0.005, H * 0.19);
+    g.closePath();
+    g.fill();
+    const [name, artist, date, event] = t.plate;
+    g.fillStyle = '#2a2012';
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    fitFont(g, t.logo, 800, H * 0.1, F.SANS, W * 0.84);
+    g.fillText(t.logo, W / 2, H * 0.31);
+    fitFont(g, name, 500, H * 0.085, F.SANS, W * 0.8);
+    g.fillText(name, W / 2, H * 0.45);
+    fitFont(g, artist, 800, H * 0.1, F.SANS, W * 0.7);
+    g.fillText(artist, W / 2, H * 0.6);
+    fitFont(g, date, 500, H * 0.065, F.SANS, W * 0.6);
+    g.fillText(date, W / 2, H * 0.72);
+    fitFont(g, event, 500, H * 0.06, F.SANS, W * 0.8);
+    g.fillText(event, W / 2, H * 0.86);
+  },
 };
 
 // ───────────────────────────── 재질(가짜 반사 셰이더) ─────────────────────────────
@@ -1267,13 +1589,13 @@ export function trophyMaterial(THREE, map, gain = 1, yaw = 0) {
         vec3 nW = normalize(vN); vec3 vW = normalize(vV);
         if (!gl_FrontFacing) nW = -nW;
         vec3 n = toLocal(nW); vec3 v = toLocal(vW);
-        vec3 base = vC; float metal = vM.x; float gloss = vM.y; float glass = vM.w;
+        vec3 base = vC; float metal = vM.x; float gloss = vM.y; float glass = vM.w; float foilK = 0.0;
         if (vM.z > 0.5) {
           vec4 t = texture2D(uMap, vUv);
           if (vM.z > 1.5) { if (t.a < 0.5) discard; }
           else {
             float f = clamp((1.0 - t.a) * 2.0, 0.0, 1.0);
-            metal = mix(metal, 1.0, f); gloss = mix(gloss, 0.72, f);
+            metal = mix(metal, 1.0, f); gloss = mix(gloss, 0.72, f); foilK = f;
           }
           base = t.rgb;
         }
@@ -1304,7 +1626,7 @@ export function trophyMaterial(THREE, map, gain = 1, yaw = 0) {
           if (glass > 0.5) {
             // 유리: 뒤 칸 빛이 비쳐 바탕색이 보이고(가장자리는 두꺼워 짙게) + 겉 반사 · 반짝임
             vec3 thru = base * (0.32 + 0.6 * pow(ndv, 0.8));
-            col = thru + vec3(e) * (0.04 + 0.5 * fr) + vec3(sp) * 0.7;
+            col = mix(thru + vec3(e) * (0.04 + 0.5 * fr) + vec3(sp) * 0.7, met, foilK); // 유리 위 금박(금 테)은 금속
           }
         }
         gl_FragColor = vec4(col * uGain, 1.0);
