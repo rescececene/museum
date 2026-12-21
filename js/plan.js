@@ -28,7 +28,7 @@ export const DOORS = [
   { a: 'story', b: 'wall', x0: 18.5, x1: 22.5, z0: -15, z1: -11, h: DOOR_H },
   { a: 'garden', b: 'wall', x0: 15, x1: 19, z0: -2, z1: 2, h: DOOR_H },
   { a: 'garden', b: 'room1000', x0: -2, x1: 2, z0: 11, z1: 17, h: DOOR_H },
-  { a: 'garden', b: 'lounge', x0: -19, x1: -15, z0: 7, z1: 11, h: 3.2 },
+  { a: 'garden', b: 'lounge', x0: -19, x1: -15, z0: 7, z1: 11, h: 3.2, closed: true }, // 안원잘부 라운지: 공사 중(사용자 12-21 — 1차 배포 뒤 서사 있는 관으로)
 ];
 
 // 이야기: 남북 칸막이 셋으로 뱀처럼 네 줄(서 → 동). 돌아 나가는 빈 곳은 4m
@@ -148,7 +148,7 @@ const inRect = (s, x, z, m) => x >= s.x0 + m && x <= s.x1 - m && z >= s.z0 + m &
 const inShape = (s, x, z, m) => (s.shape === 'circle' ? Math.hypot(x - s.x, z - s.z) <= s.r - m : inRect(s, x, z, m));
 function insideFloor(x, z, m) {
   for (const s of SPACES) if (inShape(s, x, z, m)) return true;
-  for (const d of DOORS) if (inRect(d, x, z, m)) return true;
+  for (const d of DOORS) if (!d.closed && inRect(d, x, z, m)) return true;
   return false;
 }
 const inWall = (x, z, m) => WALLS.some((w) => x > w.x0 - m && x < w.x1 + m && z > w.z0 - m && z < w.z1 + m);
