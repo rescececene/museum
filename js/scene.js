@@ -473,7 +473,7 @@ function addGardenExtras(group) {
   } else {
     // 낮: 차양 틈으로 내려오는 빛줄기 몇 개 + 그 안을 떠다니는 먼지 반짝임 + 햇살 무늬가 숨쉬듯
     group.add(lightShafts());
-    group.add(sparkles({ n: 260, x0: -11, x1: 12, y0: 0.4, y1: 7.5, z0: -11.4, z1: 2, size: 2.0, color: [1.0, 0.95, 0.85], power: 0.9, drift: 0.45, seed: 3 }));
+    group.add(sparkles({ n: 220, x0: -11, x1: 12, y0: 0.6, y1: 7.5, z0: -10.8, z1: 2, size: 1.6, color: [1.0, 0.95, 0.85], power: 0.5, drift: 0.45, seed: 3 }));
     for (const m of group.userData.lmMats || []) breathe(m);
   }
 }
