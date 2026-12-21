@@ -65,6 +65,36 @@ export function trophyText(kind, a) {
   }
 }
 
+// 음악방송 1위 트로피(1위 진열장, 12-22): 방송 → 모양. 사용자가 사진을 준 방송만 실물 모양, 나머지는 '1위' 판
+export const SHOW_KINDS = ['theshow', 'mcore', 'inkigayo', 'showchamp', 'plate'];
+const SHOW_RULES = [
+  [/더\s?쇼|THE SHOW/i, 'theshow'],
+  [/음악\s?중심|MUSIC CORE/i, 'mcore'],
+  [/인기가요|INKIGAYO/i, 'inkigayo'],
+  [/쇼\s?챔피언|SHOW CHAMPION/i, 'showchamp'],
+];
+export function showKind(show) {
+  const s = String(show || '');
+  for (const [re, k] of SHOW_RULES) if (re.test(s)) return k;
+  return 'plate';
+}
+// 1위 트로피 글: 사진 속 로고 글 + 받침 글(자료의 방송 · 날짜 · RESCENE)
+export function showText(kind, w) {
+  const d = dotDate(w.date);
+  switch (kind) {
+    case 'theshow':
+      return { logo: ['THE SHOW', 'CHOICE'], plate: [d, 'RESCENE'] };
+    case 'mcore':
+      return { letters: 'MUSIC CORE', hex: ['SHOW', '음중'], plate: [w.show, d, 'RESCENE'] };
+    case 'inkigayo':
+      return { logo: ['SBS', 'INKIGAYO', 'TOP ARTIST'], cube: ['SBS', '인기가요'], plate: [d, 'RESCENE'] };
+    case 'showchamp':
+      return { badge: ['SHOW', 'CHAMPION'], band: 'CHAMPION SONG', plate: [w.show, d, 'RESCENE'] };
+    default:
+      return { plate: ['1위', w.show, d] };
+  }
+}
+
 // 빛의 벽 칸(12-22 사용자 "어워즈 별로 모아놓자"): 시상식 하나 = 한 줄 안에 붙은 칸들 · 같은 줄 묶음 사이 한 칸 비움 · 안 들어가면 다음 줄 ·
 // 최근 시상식부터(아래 줄 왼쪽 — 큰 상이 눈높이) · 한 시상식 안은 날짜 · 자료 순 · 1위 판은 상 묶음 다음 줄 왼쪽부터 지금 차례 그대로.
 // → { items: 칸 수만큼(빈 칸 null) · groups: [{ event, cells: [칸 번호], dates }] }
@@ -149,12 +179,16 @@ export const MATS = {
   flame: { c: '#e5421d', metal: 0, gloss: 0.25 }, // KGMA 잔 안 불꽃
   white: { c: '#efeeea', metal: 0, gloss: 0.3 }, // 흰 받침(퍼스트브랜드)
   marble: { c: '#18181c', metal: 0, gloss: 0.7 }, // 검은 대리석 받침(K-EXPO)
+  acryl: { c: '#eef6d8', metal: 0, gloss: 0.9, glass: 1 }, // 더 쇼 아크릴(아래 연두 → 위 맑음, 꼭짓점 색)
+  champagne: { c: '#dcc690', metal: 1, gloss: 0.5 }, // 쇼챔피언 샴페인 골드
+  whiteGloss: { c: '#f1f1f0', metal: 0, gloss: 0.35 }, // 음악중심 흰 글자 · 육각판
+  charcoal: { c: '#2d2e31', metal: 0, gloss: 0.08 }, // 인기가요 숯빛 무광 판
   cupGold: { c: '#d4a95a', metal: 0.85, gloss: -1 }, // 예전 트로피(shadeMat 0.85 그대로)
   cupBlack: { c: '#18181b', metal: 0.85, gloss: -1 },
 };
 // 그림 면(캔버스): 시상식마다 같은 것(로고)과 상마다 다른 것(이름판)
-export const FACES = ['tma.face', 'tma.year', 'tma.name', 'kgma.band', 'kgma.name', 'ska.front', 'aaa.logo', 'aaa.name', 'mama.face', 'mama.name', 'kwda.front', 'kwda.side', 'mma.front', 'fba.front', 'kexpo.glass', 'kexpo.base', 'ama.name'];
-const CUTOUT = new Set(['tma.year']); // 그림 밖은 뚫림(숫자 모양)
+export const FACES = ['tma.face', 'tma.year', 'tma.name', 'kgma.band', 'kgma.name', 'ska.front', 'aaa.logo', 'aaa.name', 'mama.face', 'mama.name', 'kwda.front', 'kwda.side', 'mma.front', 'fba.front', 'kexpo.glass', 'kexpo.base', 'ama.name', 'show.theshow', 'show.mcore.letters', 'show.mcore.hex', 'show.mcore.base', 'show.inkigayo', 'show.inkigayo.logo', 'show.showchamp.badge', 'show.showchamp.base', 'show.plate'];
+const CUTOUT = new Set(['tma.year', 'show.mcore.letters', 'show.inkigayo.logo', 'show.showchamp.badge']); // 그림 밖은 뚫림(글자 · 표지 모양)
 
 // ───────────────────────────── 모양 자료(사진에서 딴 것) ─────────────────────────────
 // TMA: 세운 사진(18.8° + 1.7° 바로잡음)에서 판 윤곽 · 창 · 레코드판 · 금 테 중심선을 따서 전체 높이 1 로 맞춤(x 0 = 받침 가운데, y 0 = 받침 바닥)
@@ -188,14 +222,14 @@ const FBA = { w: 0.185, h: 0.335, d: 0.11, cap: 0.022, sw: 0.14, sd: 0.085 };
 const KEXPO_GLASS = { pts: [[-0.065, 0.27], [0.065, 0.27], [0.135, 0.79], [-0.135, 0.735]], d: 0.09, x0: -0.135, y0: 0.27, x1: 0.135, y1: 0.79 };
 const AMA_PLATE = 1.24; // 아시아 모델 받침 앞 이름판이 감싸는 각(라디안)
 // 트로피 높이(m) — 실물 비율에 맞춰 칸(1.32m) 안에서 보기 좋은 크기
-const HEIGHT = { tma: 0.62, kgma: 0.66, ska: 0.52, aaa: 0.6, mama: 0.62, kwda: 0.52, mma: 0.5, fba: 0.6, yba: 0.6, kexpo: 0.62, ama: 0.6, cup: 0.4875 };
+const HEIGHT = { tma: 0.62, kgma: 0.66, ska: 0.52, aaa: 0.6, mama: 0.62, kwda: 0.52, mma: 0.5, fba: 0.6, yba: 0.6, kexpo: 0.62, ama: 0.6, cup: 0.4875, theshow: 0.28, mcore: 0.3, inkigayo: 0.27, showchamp: 0.29, plate: 0.16 };
 
 // ───────────────────────────── 모양(THREE) ─────────────────────────────
 const shapeCache = new WeakMap();
 export function trophyShape(THREE, kind) {
   if (!shapeCache.has(THREE)) shapeCache.set(THREE, new Map());
   const cache = shapeCache.get(THREE);
-  if (!cache.has(kind)) cache.set(kind, makeShape(THREE, TROPHY_KINDS.includes(kind) ? kind : 'cup'));
+  if (!cache.has(kind)) cache.set(kind, makeShape(THREE, TROPHY_KINDS.includes(kind) || SHOW_KINDS.includes(kind) ? kind : 'cup'));
   return cache.get(kind);
 }
 
@@ -560,6 +594,74 @@ function makeShape(THREE, kind) {
     fg.computeVertexNormals();
     add(fg, 'gold');
     add(new THREE.SphereGeometry(0.036 * H, 20, 14).translate(-0.023 * H, 0.942 * H, 0), 'gold');
+  } else if (kind === 'theshow') {
+    // 더 쇼(사진): 위로 갈수록 맑아지는 아크릴 긴 기둥(아래 형광 연두 → 위 흰빛) · 가운데 길게 뚫린 세로 틈 · 앞 아래 별 표지 + THE SHOW CHOICE
+    const w = 0.075;
+    const d = 0.055;
+    const sh = new THREE.Shape([V2(-w / 2, 0), V2(w / 2, 0), V2(w / 2, H), V2(-w / 2, H)]);
+    sh.holes.push(new THREE.Path([V2(-0.0075, 0.075), V2(-0.0075, 0.215), V2(0.0075, 0.215), V2(0.0075, 0.075)]));
+    const g = new THREE.ExtrudeGeometry(sh, { depth: d - 0.004, bevelEnabled: true, bevelThickness: 0.002, bevelSize: 0.002, bevelOffset: -0.002, bevelSegments: 1 }).translate(0, 0, -d / 2 + 0.002);
+    const [front, rest] = split(g, (nx, ny, nz) => nz > 0.98);
+    add(planar(front, -w / 2, 0, w / 2, H), 'acryl', 'show.theshow');
+    const r2 = rest.index ? rest.toNonIndexed() : rest;
+    const pos = r2.getAttribute('position');
+    const col = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      const t = Math.min(1, Math.max(0, pos.getY(i) / (H * 0.72)));
+      const a = [0.66, 0.9, 0.08];
+      const b = [0.9, 0.93, 0.88];
+      for (let k = 0; k < 3; k++) col[i * 3 + k] = a[k] + (b[k] - a[k]) * t;
+    }
+    r2.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    add(r2, 'acryl');
+  } else if (kind === 'mcore') {
+    // 쇼! 음악중심(그림): 흰 입체 글자 MUSIC CORE 가 세로로 쌓인 기둥(옆 회색) · 맨 위 흰 육각판에 주황 음중 로고 · 검은 원기둥 받침 앞 글
+    const br = 0.042;
+    const bh = 0.05;
+    add(new THREE.CylinderGeometry(br, br, bh, 36).translate(0, bh / 2, 0), 'black');
+    add(new THREE.CylinderGeometry(br + 0.0012, br + 0.0012, bh * 0.86, 16, 1, true, -1.0, 2.0).translate(0, bh / 2, 0), 'black', 'show.mcore.base');
+    const lw = 0.058;
+    const y0 = bh;
+    const y1 = 0.245;
+    for (const z of [0.011, 0.0055, 0, -0.0055, -0.011]) add(planar(quad(lw, y1 - y0, 0, (y0 + y1) / 2, z), -lw / 2, y0, lw / 2, y1), 'whiteGloss', 'show.mcore.letters');
+    const hr = 0.034;
+    const hy = y1 + hr * 0.82;
+    const hex = (r) => Array.from({ length: 6 }, (_, k) => V2(Math.cos(Math.PI / 2 + (k * Math.PI) / 3) * r, Math.sin(Math.PI / 2 + (k * Math.PI) / 3) * r));
+    const hb = new THREE.ExtrudeGeometry(new THREE.Shape(hex(hr)), { depth: 0.012, bevelEnabled: false }).translate(0, hy, -0.006);
+    const [hf, hrest] = split(hb, (nx, ny, nz) => nz > 0.98);
+    add(planar(hf, -hr, hy - hr, hr, hy + hr), 'whiteGloss', 'show.mcore.hex');
+    add(hrest, 'whiteGloss');
+  } else if (kind === 'inkigayo') {
+    // SBS 인기가요(사진): 짙은 숯빛 무광 판(왼쪽 위가 한 단 더 솟은 계단) · 앞 왼쪽 위 흰 글 SBS / INKIGAYO / TOP ARTIST · 오른쪽 어깨에 모서리로 세운 크리스털 정육면체(안에 로고)
+    const pts = [[-0.045, 0], [0.045, 0], [0.045, 0.2], [-0.004, 0.2], [-0.004, H], [-0.045, H]];
+    const g = slab(pts, 0.022, 0.0015);
+    const [front, rest] = split(g, (nx, ny, nz) => nz > 0.98);
+    add(planar(front, -0.045, 0, 0.045, H), 'charcoal', 'show.inkigayo');
+    add(rest, 'charcoal');
+    const cs = 0.04;
+    const cy = 0.2 + cs * Math.SQRT1_2;
+    add(new THREE.BoxGeometry(cs, cs, cs).rotateZ(Math.PI / 4).rotateY(0.35).translate(0.022, cy, 0), 'clearGlass');
+    add(planar(quad(0.026, 0.026, 0.022, cy, cs * 0.62), 0.022 - 0.013, cy - 0.013, 0.022 + 0.013, cy + 0.013), 'whiteGloss', 'show.inkigayo.logo'); // 로고는 크리스털 앞쪽에 비쳐 보이게
+  } else if (kind === 'showchamp') {
+    // 쇼챔피언(사진): 샴페인 골드 V 두 갈래(위로 벌어지는 납작한 판, 끝이 안으로 꺾인 왕관) · 가운데 색 있는 SHOW CHAMPION 표지 · 검은 원기둥 받침 위 금 띠 + 앞 글
+    const br = 0.04;
+    const bh = 0.075;
+    add(new THREE.CylinderGeometry(br, br, bh, 36).translate(0, bh / 2, 0), 'black');
+    add(new THREE.CylinderGeometry(br + 0.0008, br + 0.0008, 0.012, 36, 1, true).translate(0, bh - 0.006, 0), 'champagne');
+    add(new THREE.CylinderGeometry(br + 0.0015, br + 0.0015, bh * 0.92, 16, 1, true, -1.0, 2.0).translate(0, bh * 0.5, 0), 'black', 'show.showchamp.base');
+    const prong = [[0.0, bh], [0.024, bh], [0.098, 0.252], [0.08, H], [0.046, 0.262], [0.07, 0.247]]; // 사진처럼 넓적한 날개 판 · 끝이 안으로 꺾임
+    for (const [sx, z] of [[1, -0.005], [-1, 0.005]]) {
+      const pts = prong.map(([x, y]) => [x * sx, y]);
+      if (sx < 0) pts.reverse();
+      add(slab(pts, 0.005, 0.0008).translate(0, 0, z), 'champagne');
+    }
+    add(planar(quad(0.09, 0.052, 0, 0, 0), -0.045, -0.026, 0.045, 0.026).rotateZ(0.12).translate(0, 0.19, 0.012), 'whiteGloss', 'show.showchamp.badge');
+  } else if (kind === 'plate') {
+    // 사진이 아직 없는 방송: 예전 빛의 벽 '1위' 판을 작게 세운 것
+    const g = slab([[-0.05, 0], [0.05, 0], [0.05, H], [-0.05, H]], 0.02, 0.0015);
+    const [front, rest] = split(g, (nx, ny, nz) => nz > 0.98);
+    add(planar(front, -0.05, 0, 0.05, H), 'black', 'show.plate');
+    add(rest, 'black');
   } else {
     // 예전 금빛 트로피 그대로(exhibits.js 의 옛 모양 · 1.25배)
     const k = 1.25;
@@ -843,11 +945,20 @@ function faceSize(face) {
     'kexpo.glass': [(KEXPO_GLASS.x1 - KEXPO_GLASS.x0) * HEIGHT.kexpo, (KEXPO_GLASS.y1 - KEXPO_GLASS.y0) * HEIGHT.kexpo],
     'kexpo.base': [0.32 * HEIGHT.kexpo, 0.25 * HEIGHT.kexpo],
     'ama.name': [0.118 * AMA_PLATE * HEIGHT.ama, 0.187 * HEIGHT.ama],
+    'show.theshow': [0.075, HEIGHT.theshow],
+    'show.mcore.letters': [0.058, 0.195],
+    'show.mcore.hex': [0.068, 0.068],
+    'show.mcore.base': [0.084, 0.043],
+    'show.inkigayo': [0.09, HEIGHT.inkigayo],
+    'show.inkigayo.logo': [0.026, 0.026],
+    'show.showchamp.badge': [0.09, 0.052],
+    'show.showchamp.base': [0.08, 0.069],
+    'show.plate': [0.1, HEIGHT.plate],
   };
   return S[face];
 }
 // 상마다 다른 그림인지(이름판) — 같은 것은 한 번만 그림
-const PER_AWARD = new Set(['tma.name', 'kgma.name', 'ska.front', 'aaa.name', 'mama.name', 'kwda.front', 'kexpo.base', 'ama.name']);
+const PER_AWARD = new Set(['tma.name', 'kgma.name', 'ska.front', 'aaa.name', 'mama.name', 'kwda.front', 'kexpo.base', 'ama.name', 'show.theshow', 'show.mcore.base', 'show.inkigayo', 'show.showchamp.base', 'show.plate']);
 function faceKey(face, kind, t) {
   if (PER_AWARD.has(face)) return `${face}|${JSON.stringify(t)}`;
   if (face === 'tma.face' || face === 'tma.year' || face === 'mma.front') return `${face}|${t.year || t.bar}`;
@@ -1544,6 +1655,197 @@ const PAINT = {
     fitFont(g, event, 500, H * 0.06, F.SANS, W * 0.8);
     g.fillText(event, W / 2, H * 0.86);
   },
+  'show.theshow'(g, W, H, t, F) {
+    // 더 쇼: 아래 형광 연두 → 위 흰빛(맑음) · 아래 왼쪽 별 표지 + THE SHOW / CHOICE · 그 밑 날짜 · RESCENE(작게)
+    const bg = g.createLinearGradient(0, H, 0, 0);
+    bg.addColorStop(0, '#c9ee2c');
+    bg.addColorStop(0.35, '#d9f35a');
+    bg.addColorStop(0.7, '#eef6d8');
+    bg.addColorStop(1, '#f3f6f0');
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+    const hi = g.createLinearGradient(0, 0, W, 0);
+    hi.addColorStop(0, 'rgba(255,255,255,0)');
+    hi.addColorStop(0.2, 'rgba(255,255,255,0.25)');
+    hi.addColorStop(0.32, 'rgba(255,255,255,0)');
+    g.fillStyle = hi;
+    g.fillRect(0, 0, W, H);
+    const x = W * 0.16;
+    const sy = H * 0.8;
+    const r = W * 0.06;
+    g.fillStyle = '#1c1f12';
+    g.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4;
+      const rr = k % 2 ? r * 0.28 : r;
+      g.lineTo(x + Math.cos(a) * rr, sy + Math.sin(a) * rr);
+    }
+    g.closePath();
+    g.fill();
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    t.logo.forEach((l, i) => {
+      fitFont(g, l, 800, W * 0.1, F.SANS, W * 0.7);
+      g.fillText(l, x - r, sy + r * 2.4 + i * W * 0.105);
+    });
+    g.fillStyle = 'rgba(28,31,18,0.75)';
+    t.plate.forEach((l, i) => {
+      fitFont(g, l, 600, W * 0.065, F.SANS, W * 0.7);
+      g.fillText(l, x - r, H * 0.962 + (i - 1) * W * 0.075);
+    });
+  },
+  'show.mcore.letters'(g, W, H, t, F) {
+    // 음악중심: 흰 입체 글자 MUSIC CORE 를 세로로(위 → 아래로 읽음, 글자 머리는 오른쪽) — 회색 옆면(아래 · 왼쪽으로 밀린 그림자) · 글자 밖은 뚫림
+    g.clearRect(0, 0, W, H);
+    g.save();
+    g.translate(W * 0.5, H * 0.015);
+    g.rotate(Math.PI / 2);
+    g.textAlign = 'left';
+    g.textBaseline = 'middle';
+    spaced(g, -W * 0.02);
+    fitFont(g, t.letters, 900, W * 1.02, F.SANS, H * 0.97);
+    g.fillStyle = '#8b8d93';
+    g.fillText(t.letters, W * 0.025, W * 0.06);
+    g.fillStyle = '#b9bbc0';
+    g.fillText(t.letters, W * 0.012, W * 0.03);
+    g.fillStyle = '#f6f6f5';
+    g.fillText(t.letters, 0, 0);
+    spaced(g, 0);
+    g.restore();
+  },
+  'show.mcore.hex'(g, W, H, t, F) {
+    // 흰 육각판 앞: 주황 음중 로고 + 왼쪽 세로 SHOW
+    g.fillStyle = '#f7f7f6';
+    g.fillRect(0, 0, W, H);
+    g.strokeStyle = 'rgba(120,120,125,0.6)';
+    g.lineWidth = Math.max(1, W * 0.03);
+    g.beginPath();
+    for (let k = 0; k < 6; k++) {
+      const a = -Math.PI / 2 + (k * Math.PI) / 3;
+      g.lineTo(W / 2 + Math.cos(a) * W * 0.47, H / 2 + Math.sin(a) * H * 0.47);
+    }
+    g.closePath();
+    g.stroke();
+    g.fillStyle = '#f39a1e';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, t.hex[1], 900, H * 0.36, F.SANS, W * 0.6);
+    g.fillText(t.hex[1], W * 0.56, H * 0.52);
+    g.save();
+    g.translate(W * 0.2, H * 0.5);
+    g.rotate(-Math.PI / 2);
+    g.fillStyle = '#9a9ca2';
+    fitFont(g, t.hex[0], 700, W * 0.1, F.SANS, H * 0.4);
+    g.fillText(t.hex[0], 0, 0);
+    g.restore();
+  },
+  'show.mcore.base'(g, W, H, t, F) {
+    // 검은 원기둥 받침 앞: 방송 · 날짜 · RESCENE(흰 글) + 아래 주황 음중
+    g.fillStyle = '#121214';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#e8e8e8';
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    t.plate.forEach((l, i) => {
+      fitFont(g, l, i === 2 ? 700 : 500, H * 0.15, F.SANS, W * 0.6);
+      g.fillText(l, W / 2, H * (0.27 + i * 0.19));
+    });
+    g.fillStyle = '#f39a1e';
+    fitFont(g, '음중', 900, H * 0.17, F.SANS, W * 0.3);
+    g.fillText('음중', W / 2, H * 0.92);
+  },
+  'show.inkigayo'(g, W, H, t, F) {
+    // 숯빛 무광 판 앞: 왼쪽 위 흰 글 SBS / INKIGAYO / TOP ARTIST(작게) · 아래 날짜 · RESCENE
+    grain(g, W, H, '#2d2e31', 151, { lines: false, dots: 0.08 });
+    g.fillStyle = '#f2f2f2';
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
+    const x = W * 0.1;
+    const y0 = H * 0.36;
+    fitFont(g, t.logo[0], 700, W * 0.075, F.SANS, W * 0.4);
+    g.fillText(t.logo[0], x, y0);
+    fitFont(g, t.logo[1], 600, W * 0.065, F.SANS, W * 0.6);
+    g.fillText(t.logo[1], x, y0 + W * 0.1);
+    fitFont(g, t.logo[2], 600, W * 0.065, F.SANS, W * 0.6);
+    g.fillText(t.logo[2], x, y0 + W * 0.25);
+    g.fillStyle = 'rgba(242,242,242,0.7)';
+    t.plate.forEach((l, i) => {
+      fitFont(g, l, 500, W * 0.055, F.SANS, W * 0.6);
+      g.fillText(l, x, H * 0.88 + i * W * 0.075);
+    });
+  },
+  'show.inkigayo.logo'(g, W, H, t, F) {
+    // 크리스털 안 로고: 파란 SBS 네모 + 인기가요 글(밖은 뚫림)
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = '#1d55c4';
+    g.fillRect(W * 0.18, H * 0.2, W * 0.64, H * 0.3);
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, t.cube[0], 900, H * 0.24, F.SANS, W * 0.56);
+    g.fillText(t.cube[0], W / 2, H * 0.36);
+    g.fillStyle = '#1d55c4';
+    fitFont(g, t.cube[1], 800, H * 0.2, F.SANS, W * 0.86);
+    g.fillText(t.cube[1], W / 2, H * 0.68);
+  },
+  'show.showchamp.badge'(g, W, H, t, F) {
+    // 쇼챔피언 표지: 분홍 테 · 보라 → 파랑 둥근 판 · 흰 SHOW / CHAMPION(밖은 뚫림)
+    g.clearRect(0, 0, W, H);
+    const rr = (m, r) => {
+      g.beginPath();
+      if (g.roundRect) g.roundRect(m, m, W - 2 * m, H - 2 * m, r);
+      else g.rect(m, m, W - 2 * m, H - 2 * m);
+    };
+    rr(W * 0.02, H * 0.28);
+    g.fillStyle = '#ff4aa2';
+    g.fill();
+    rr(W * 0.06, H * 0.22);
+    const gr = g.createLinearGradient(0, 0, W, H);
+    gr.addColorStop(0, '#6a2ee0');
+    gr.addColorStop(1, '#2a6ae8');
+    g.fillStyle = gr;
+    g.fill();
+    g.fillStyle = '#ffffff';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, t.badge[0], 900, H * 0.36, F.SANS, W * 0.6);
+    g.fillText(t.badge[0], W / 2, H * 0.36);
+    fitFont(g, t.badge[1], 900, H * 0.3, F.SANS, W * 0.8);
+    g.fillText(t.badge[1], W / 2, H * 0.7);
+  },
+  'show.showchamp.base'(g, W, H, t, F) {
+    // 검은 원기둥 받침: 위 금 띠(CHAMPION SONG) · 아래 흰 글(방송 · 날짜 · RESCENE)
+    g.fillStyle = '#111113';
+    g.fillRect(0, 0, W, H);
+    g.fillStyle = '#d8c28c';
+    g.fillRect(0, 0, W, H * 0.17);
+    g.fillStyle = '#2a2414';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    fitFont(g, t.band, 800, H * 0.11, F.SANS, W * 0.7);
+    g.fillText(t.band, W / 2, H * 0.09);
+    g.fillStyle = '#ececec';
+    t.plate.forEach((l, i) => {
+      fitFont(g, l, i === 2 ? 700 : 500, H * 0.13, F.SANS, W * 0.62);
+      g.fillText(l, W / 2, H * (0.38 + i * 0.18));
+    });
+    foil(g, () => g.fillRect(0, 0, W, H * 0.17));
+  },
+  'show.plate'(g, W, H, t, F) {
+    // 사진 없는 방송: 예전 빛의 벽 '1위' 판(금 1위 · 방송 · 날짜)
+    g.fillStyle = '#1b1d24';
+    g.fillRect(0, 0, W, H);
+    g.textAlign = 'center';
+    g.textBaseline = 'alphabetic';
+    g.fillStyle = '#e7d2a2';
+    fitFont(g, t.plate[0], 700, H * 0.27, F.SERIF, W * 0.8);
+    g.fillText(t.plate[0], W / 2, H * 0.43);
+    fitFont(g, t.plate[1], 600, H * 0.085, F.SANS, W * 0.86);
+    g.fillText(t.plate[1], W / 2, H * 0.66);
+    g.fillStyle = '#bebebe';
+    fitFont(g, t.plate[2], 500, H * 0.07, F.SANS, W * 0.8);
+    g.fillText(t.plate[2], W / 2, H * 0.8);
+  },
 };
 
 // ───────────────────────────── 재질(가짜 반사 셰이더) ─────────────────────────────
@@ -1645,8 +1947,8 @@ export function buildTrophies(THREE, kit, list) {
   const C = (hex) => new THREE.Color(hex);
   // 1) 쓸 모양 · 그림 면 모으기
   const uses = list.map((it) => {
-    const kind = trophyKind(it.award.event);
-    return { ...it, kind, shape: trophyShape(THREE, kind), text: trophyText(kind, it.award) };
+    const kind = it.kind || trophyKind(it.award.event);
+    return { ...it, kind, shape: trophyShape(THREE, kind), text: it.text || trophyText(kind, it.award) };
   });
   const faces = new Map(); // key → { face, text, w, h }
   for (const u of uses)

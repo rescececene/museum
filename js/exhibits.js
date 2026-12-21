@@ -9,7 +9,7 @@
 //   ex.prefetch(spaceId) → Promise · ex.setStars(n) · ex.myStar(n?) → 내 별 자리 {x,y,z} · ex.dispose()
 import { SLOTS, SPACES, SPACE_NAME, DOORS, packCluster, cells as gridCells, pickNear } from './plan.js';
 import { ERAS as C_ERAS, SCENES as C_SCENES } from './content.js';
-import { wallOrder, groupText, dateRange, buildTrophies } from './trophies.js';
+import { wallOrder, groupText, dateRange, buildTrophies, showKind, showText } from './trophies.js';
 
 // ───────────────────────────── 계산(화면 없이) ─────────────────────────────
 export const STAR_CAP = 4096; // 별 자리 수(이보다 많으면 같은 자리를 다시 씀)
@@ -691,7 +691,7 @@ export function layoutExhibits(D) {
   const cw = SLOTS.find((s) => s.kind === 'cellwall');
   let cellwall = null;
   if (cw) {
-    const ord = wallOrder(D.AWARDS, D.WINS, cw.cols, cw.rows);
+    const ord = wallOrder(D.AWARDS, [], cw.cols, cw.rows); // 1위 판은 칸 벽에서 빠져 1위 진열장으로(12-22 '너무 위에 있어서 보기 어려운데')
     const cells = gridCells(cw, ord.items);
     const groups = ord.groups.map((g) => {
       const cs = g.cells.map((k) => cells[k]);
@@ -700,6 +700,19 @@ export function layoutExhibits(D) {
       return { event: g.event, dates: g.dates, text: groupText(g.event, g.dates), cells: cs, row: a.row, x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, a: a.a, y: a.y - cw.cell / 2, w: cs.length * cw.cell - cw.gap - 0.16 };
     });
     cellwall = { slot: cw, cells, items: ord.items.filter(Boolean), groups };
+  }
+  // 1위 진열장(12-22): 방 가운데 낮은 유리 진열장에 1위를 날짜 순 한 줄로 — 방송마다 트로피 모양(사진 받은 방송은 실물, 나머지는 '1위' 판)
+  const wcs = SLOTS.find((s) => s.kind === 'wincase');
+  let wincase = null;
+  if (wcs) {
+    const n = D.WINS.length;
+    const span = wcs.len - 0.5;
+    const items = D.WINS.map((w, i) => {
+      const u = n > 1 ? -span / 2 + (span * i) / (n - 1) : 0;
+      const kind = showKind(w.show);
+      return { win: w, kind, text: showText(kind, w), x: wcs.x + Math.cos(wcs.a) * u, y: wcs.deck, z: wcs.z - Math.sin(wcs.a) * u, a: wcs.a };
+    });
+    wincase = { slot: wcs, items };
   }
   const plaque = cw && D.TOTALS ? { x: cw.x + Math.sin(cw.a) * 2.4, z: cw.z + Math.cos(cw.a) * 2.4, a: cw.a, w: 2.6, h: 0.42, text: totalsLine(D.TOTALS) } : null;
 
@@ -766,11 +779,17 @@ export function layoutExhibits(D) {
       pickables.push({ id: `cells-${col}`, kind: 'cell', space: cw.space, x: c0.x + Math.sin(c0.a) * BACK, z: c0.z + Math.cos(c0.a) * BACK, a: c0.a, y: list.reduce((s, c) => s + c.y, 0) / list.length, w: c0.size, h: c0.size * list.length, ref: true, label: '1위 기록', items: list.map((c) => c.item) });
     }
   }
+  // 1위 진열장 보기: 진열장 길이를 따라 셋(어디 서도 · 톡 눌러도 잡힘) — 카드는 같음(음악방송 1위 · 통산 N회 · 방송 · 날짜 목록 · 1위 날 사진)
+  if (wincase) {
+    const s = wincase.slot;
+    const ph = best(D.POOL.filter((q) => !solo(q) && isWinPhoto(q, D)));
+    [-s.len / 3, 0, s.len / 3].forEach((u, k) => pickables.push({ id: `wincase-${k}`, kind: 'pedestal', wincase: true, space: s.space, x: s.x + Math.cos(s.a) * u, z: s.z - Math.sin(s.a) * u, a: s.a, y: s.h, ref: true, label: '음악방송 1위', items: wincase.items.map((it) => it.win), photo: ph }));
+  }
   if (pedestal) pickables.push({ id: pedestal.id, kind: 'pedestal', space: pedestal.space, x: pedestal.x, z: pedestal.z, a: pedestal.a, y: pedestal.base + pedestal.h, ref: true, label: '응원봉' });
   if (screen) for (const t of screen.tiles) pickables.push({ id: `aw-${t.video.id}`, kind: 'screen', space: screen.slot.space, x: t.x, z: t.z, a: t.a, y: t.y, w: t.w, h: t.h, ref: true, label: '안원잘부', video: t.video });
 
   if (aw) pickables.push(...aw.pickables);
-  return { clusters, lightboxes, eralines, plinths, cellwall, plaque, pedestal, screen, signs, pickables, aw };
+  return { clusters, lightboxes, eralines, plinths, cellwall, wincase, plaque, pedestal, screen, signs, pickables, aw };
 }
 
 // '보기' 카드 글: { tag, title, sub, lines[], image?, credit?, video?, color? } — 금지어가 든 줄은 뺌
@@ -810,6 +829,10 @@ export function makeCard(p, D, opt = {}) {
         ? `${it.event} · ${String(it.date).slice(0, 4)} · ${it.name}`
         : [`${it.show} 1위`, fmtDate(it.date), it.song, it.note && !BANNED.test(it.note) ? it.note : ''].filter(Boolean).join(' · ');
     c = { tag: '빛의 벽', title: '이 줄의 기록', sub: [a ? `상 ${a}` : '', w ? `1위 ${w}` : ''].filter(Boolean).join(' · ') + ' · 아래 칸부터', lines: items.map(line) };
+  } else if (p.wincase) {
+    // 1위 진열장: 음악방송 1위 · 통산 N회 · 날짜 범위 · 방송 · 날짜 · 곡(메모는 넣지 않음) · 1위 날 단체 사진
+    const ws = p.items || [];
+    c = { tag: '빛의 벽', title: `음악방송 1위 · 통산 ${ws.length}회`, sub: ws.length ? dateRange([ws[0].date, ws[ws.length - 1].date]) : '', lines: ws.map((w) => `${fmtDate(w.date)} · ${w.show} · ${w.song}`), ...photoBits(p.photo) };
   } else if (p.kind === 'pedestal') {
     const d = D.DAYS.find((x) => x.day === 1000) || null;
     const n = Number(opt.stars) || 0;
@@ -1950,6 +1973,78 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       pl.quad(P(-w2, h2, 0), P(w2, h2, 0), P(w2, h2, Y), P(-w2, h2, Y), undefined, side);
       addTo('wall', new THREE.Mesh(pl.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
     }
+  }
+
+  // ════════════════ 1위 진열장(12-22) ════════════════
+  // 방 가운데 낮은 유리 진열장: 짙은 받침(들어간 걸레받이) · 진열 바닥 · 얇은 유리(가장자리만 은은히) · 안쪽 위에서 내려오는 은은한 빛(트로피 밑 빛 웅덩이) ·
+  // 바닥에 옅은 그림자. 굽지 않고 여기서 그림. 트로피는 방송마다 모양(trophies.js), 모두 한 덩어리
+  const wcase = lay.wincase;
+  if (wcase) {
+    const s = wcase.slot;
+    const o = { x: s.x, z: s.z, a: s.a };
+    const hl = s.len / 2;
+    const hd = s.depth / 2;
+    const P = (u, y, n) => at(o, u, y, n);
+    const box = (geo, u0, u1, y0, y1, n0, n1, f, back) => {
+      geo.wallBox(o, u0, u1, y0, y1, n0, n1, f);
+      geo.quad(P(u1, y0, n0), P(u0, y0, n0), P(u0, y1, n0), P(u1, y1, n0), undefined, back); // 뒤(칸 벽 쪽)도 보임
+    };
+    const body = new Geo();
+    const kick = lin('#0d0e12');
+    const dark = lin('#17181e');
+    const side = lin('#1f2128');
+    const deckC = lin('#2d2f38');
+    box(body, -hl + 0.05, hl - 0.05, 0, 0.08, -hd + 0.05, hd - 0.05, faces(kick, kick, kick, kick), kick);
+    box(body, -hl, hl, 0.08, s.deck - 0.018, -hd, hd, faces(dark, side, side, dark), dark);
+    box(body, -hl - 0.008, hl + 0.008, s.deck - 0.018, s.deck, -hd - 0.008, hd + 0.008, faces(side, side, deckC, side), side);
+    addTo('wall', new THREE.Mesh(body.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
+    // 바닥 옅은 그림자(가장자리로 부드럽게 사라짐)
+    const shadowTex = (() => {
+      const W = 128;
+      const H = 64;
+      const c = canvas(W, H);
+      const g = c.getContext('2d');
+      const im = g.createImageData(W, H);
+      for (let j = 0; j < H; j++)
+        for (let i = 0; i < W; i++) {
+          const u = Math.abs((i + 0.5) / W - 0.5) * 2;
+          const v = Math.abs((j + 0.5) / H - 0.5) * 2;
+          const k = 1 - Math.min(1, Math.max(0, (Math.max(u * 1.0, v * 1.0) - 0.62) / 0.38));
+          const o2 = (j * W + i) * 4;
+          im.data[o2] = im.data[o2 + 1] = im.data[o2 + 2] = 0;
+          im.data[o2 + 3] = Math.round(255 * k * k);
+        }
+      g.putImageData(im, 0, 0);
+      return texOf(c, { srgb: false });
+    })();
+    const sh = new Geo(true);
+    const su = hl + 0.45;
+    const sn = hd + 0.4;
+    sh.quad(P(-su, 0.004, sn), P(su, 0.004, sn), P(su, 0.004, -sn), P(-su, 0.004, -sn), [0, 0, 1, 1], [1, 1, 1, 1]);
+    addTo('wall', new THREE.Mesh(sh.build(), new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false, opacity: 0.42, toneMapped: false, color: C('#000000') }))).renderOrder = 1;
+    // 트로피(방송마다 모양) — 한 덩어리
+    const tro = buildTrophies(THREE, { canvas, texOf, SANS, SERIF, fontJob, fontsOk: () => fontsOk, mobile: MOBILE, gain: gainOf('wall') }, wcase.items.map((it) => ({ kind: it.kind, text: it.text, x: it.x, y: it.y, z: it.z, a: it.a })));
+    addTo('wall', tro.mesh);
+    shaders.push({ mat: tro.mesh.material, space: 'wall' });
+    // 안쪽 위 조명: 진열 바닥 위 트로피마다 은은한 빛 웅덩이(가산, 블룸 문턱 아래) + 유리 윗면 안쪽 가는 빛 줄
+    const pool = new Geo(true);
+    for (const it of wcase.items) {
+      const r = 0.16;
+      const y = s.deck + 0.002;
+      pool.quad([it.x - r, y, it.z + r], [it.x + r, y, it.z + r], [it.x + r, y, it.z - r], [it.x - r, y, it.z - r], [0, 0, 1, 1], [1, 0.95, 0.86, 0.5]);
+    }
+    addTo('wall', new THREE.Mesh(pool.build(), new THREE.MeshBasicMaterial({ map: dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55, toneMapped: false }))).renderOrder = 3;
+    const gh = s.h - s.deck;
+    const strip = new Geo(true);
+    for (const n of [hd - 0.05, -hd + 0.05]) strip.quad(P(-hl + 0.06, s.h - 0.006, n + 0.006), P(hl - 0.06, s.h - 0.006, n + 0.006), P(hl - 0.06, s.h - 0.006, n - 0.006), P(-hl + 0.06, s.h - 0.006, n - 0.006), [0, 0, 1, 1], [1, 0.96, 0.88, 0.9]);
+    addTo('wall', new THREE.Mesh(strip.build(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, toneMapped: false, color: C('#fff3dc').multiplyScalar(0.45) }))).renderOrder = 4;
+    // 얇은 유리(앞 · 뒤 · 양옆 · 위): 가장자리만 은은하게 보임
+    const gbox = new THREE.BoxGeometry(s.len - 0.01, gh, s.depth - 0.01).toNonIndexed();
+    const gcol = new Float32Array(gbox.getAttribute('position').count * 3).fill(0.88);
+    gbox.setAttribute('color', new THREE.BufferAttribute(gcol, 3));
+    gbox.rotateY(s.a).translate(s.x, s.deck + gh / 2, s.z);
+    const gm = addTo('wall', new THREE.Mesh(gbox, glassMat('wall', 0.55, 0)));
+    gm.renderOrder = 6;
   }
 
   // ════════════════ 글씨(아틀라스) ════════════════

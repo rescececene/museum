@@ -310,6 +310,11 @@ add({ id: 'cellwall', kind: 'cellwall', space: 'wall', ...onX(36, 0, 'W'), cols:
 // 시상식 사진 빛 상자: 북벽 셋(이야기 문을 피해 x 24 ~ 35) · 남벽 셋
 for (const [k, x] of [24.8, 29.2, 33.6].entries()) add({ id: `lb-wall-n${k + 1}`, kind: 'lightbox', space: 'wall', ...onZ(x, -12, 'S'), w: 2.4, h: 2.6, y: 2.0 });
 for (const [k, x] of [22.4, 27.2, 32.0].entries()) add({ id: `lb-wall-s${k + 1}`, kind: 'lightbox', space: 'wall', ...onZ(x, 12, 'N'), w: 2.4, h: 2.6, y: 2.0 });
+// 1위 진열장(12-22 사용자 '음악방송 트로피는 너무 위에 있어서 보기 어려운데'): 방 가운데쯤 허리 높이(윗면 1.05m) 낮은 유리 진열장 —
+// 칸 벽과 나란히 남북으로 길게, 트로피는 칸 벽처럼 서쪽(정원 문 쪽)을 봄. 둘레로 걸을 수 있고, 문 · 빛 상자 · 바닥 합계 판 · 칸 벽 아래 줄 시선을 안 막음
+export const WINCASE = { x: 26, z: 0, a: -Math.PI / 2, len: 4.2, depth: 0.62, h: 1.05, deck: 0.72 };
+add({ id: 'wincase', kind: 'wincase', space: 'wall', ...WINCASE });
+OBST_R.push({ x0: WINCASE.x - WINCASE.depth / 2, x1: WINCASE.x + WINCASE.depth / 2, z0: WINCASE.z - WINCASE.len / 2, z1: WINCASE.z + WINCASE.len / 2 });
 // 1000일 방: 가운데 받침 위 응원봉
 add({ id: 'stick', kind: 'pedestal', space: 'room1000', x: PEDESTAL.x, z: PEDESTAL.z, a: Math.PI, r: PEDESTAL.r, h: PEDESTAL.h, base: RAMP.h });
 // 쉼터: 서쪽 벽 화면(안원잘부 영상)
