@@ -2,8 +2,8 @@
 // 순서: 그리기 준비(scene.setupRenderer) → 정원 먼저 불러 화면 시작 → 나머지 공간은 뒤에서 → 전시물 → 사람 · 조작 · 서버.
 import * as THREE from 'three';
 import { dayAt, dateOf } from './days.js';
-import { SPAWN, SPACE_NAME, POOL, move, heightAt, spaceAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
-import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS } from './walk.js';
+import { SPAWN, SPACE_NAME, POOL, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
+import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront } from './walk.js';
 import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW } from './avatar.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
@@ -120,6 +120,7 @@ let phase = 'entry';
 const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, y: heightAt(SPAWN.x, SPAWN.z), moving: false, sitting: false, sitY: 0, sitKind: null, emoteK: -1, emoteT: 9 };
 let yaw = SPAWN.a;
 let pitchOff = 0; // 끌어서 바꾼 시선(천천히 공간 기본값으로 돌아감)
+let zoomMul = 1; // 두 손가락 · 휠로 바꾼 카메라 거리 배율
 let net = null;
 let nearSlot = null;
 let nearText = null;
@@ -153,12 +154,12 @@ function sendPos(now) {
 }
 
 // ── 행동: 인사 · 앉기(계단 · 벤치 · 소파, 없으면 바닥) · 박수 · 일어서기 ──
-function emote(k) {
+function emote(k, seat) {
   const now = performance.now();
-  if (now - lastEmote < 800) return;
+  if (now - lastEmote < 800) return false;
   lastEmote = now;
   if (k === 1) {
-    const p = sitPose(me, seatNear(me.x, me.z));
+    const p = sitPose(me, seat || seatNear(me.x, me.z));
     Object.assign(me, { x: p.x, z: p.z, a: p.a, sitY: p.y, sitKind: p.kind, sitting: true, moving: false });
     yaw = p.a;
     avatar.userData.setSitting(p.kind);
@@ -172,6 +173,7 @@ function emote(k) {
     me.emoteT = 0;
   }
   if (net) net.send({ t: 'e', k });
+  return true;
 }
 
 function getUp() {
@@ -395,7 +397,7 @@ function begin() {
   if (netDelay) setTimeout(startNet, netDelay);
   else startNet();
   ui.placeName(SPACE_NAME[space]);
-  ui.hint(isMobile ? '왼쪽 아래를 끌어서 걸어요 · 화면을 끌면 둘러봐요' : 'WASD 로 걷고, 화면을 끌어 둘러봐요', 5000);
+  ui.hint(isMobile ? '왼쪽 아래에 엄지를 대고 밀면 걸어요 · 바닥을 톡 누르면 그 자리로 가요' : 'WASD 로 걷고 끌어서 둘러봐요 · 바닥을 누르면 그 자리로 가요', 6000);
 }
 
 // ── 버튼 ─────────────────────────────────────────────────────
@@ -419,6 +421,17 @@ $('#lightBtn').addEventListener('click', lightUp);
 $('#saveBtn').addEventListener('click', () => saveImage(false));
 $('#copyBtn').addEventListener('click', () => saveImage(true));
 $('#shareClose').addEventListener('click', ui.hideShare);
+for (const ev of ['contextmenu', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick', 'selectstart']) {
+  document.addEventListener(ev, (e) => {
+    if (ev === 'selectstart' && e.target.closest && e.target.closest('#share')) return; // 그림 창은 길게 눌러 저장
+    if (ev === 'contextmenu' && e.target.closest && e.target.closest('#share img, #card .photo')) return;
+    e.preventDefault();
+  }, { passive: false });
+}
+// 두 손가락이 화면 어디(버튼 위 포함)에 닿아도 페이지 확대 · 스크롤은 안 됨(카드 글 스크롤은 그대로)
+document.addEventListener('touchmove', (e) => {
+  if (e.touches.length > 1 || !(e.target.closest && e.target.closest('#card'))) e.preventDefault();
+}, { passive: false });
 const pause = () => {
   me.moving = false;
   sendPos(performance.now() + 1000);
@@ -462,18 +475,29 @@ if (shot) {
 }
 if (DEV && Q.get('stars')) bump(Number(Q.get('stars')));
 
-// ── 자동 걷기(시험용 개발 고리): 점을 차례로 따라 실제 걷기로 감 ─────────
+// ── 자동 걷기: 톡 눌러 다니기 · 시험용 개발 고리 — 점을 차례로 따라 실제 걷기로 감 ─────────
 let auto = null;
+function finishAuto(ok) {
+  if (!auto || auto.done) return;
+  auto.done = true;
+  if (!ok) return;
+  const after = auto.onArrive;
+  auto.onArrive = null;
+  if (after) after();
+}
 function autoInput(dt) {
   if (!auto || auto.done) return null;
   const pt = auto.pts[auto.i];
   const dx = pt[0] - me.x;
   const dz = pt[1] - me.z;
   const d = Math.hypot(dx, dz);
-  if (d < 0.35) {
+  if (d < (auto.i === auto.pts.length - 1 ? 0.12 : 0.35)) {
     auto.i++;
-    if (auto.i >= auto.pts.length) auto.done = true;
-    return auto.done ? null : autoInput(dt);
+    if (auto.i >= auto.pts.length) {
+      finishAuto(true);
+      return null;
+    }
+    return autoInput(dt);
   }
   auto.since += dt;
   if (auto.since > 2.5) {
@@ -486,8 +510,148 @@ function autoInput(dt) {
     auto.lx = me.x;
     auto.lz = me.z;
   }
-  yaw = Math.atan2(dx, dz);
-  return { mx: 0, mz: Math.min(1, d / 0.6 + 0.2), run: false };
+  const last = auto.i === auto.pts.length - 1;
+  return { wx: dx / d, wz: dz / d, speed: last ? Math.min(1, d / 0.8 + 0.25) : 1, maxGo: d };
+}
+
+// 걸어가기(길 찾기): 끝나면 onArrive. 바닥엔 잠깐 도착 표시
+function walkTo(target, onArrive, showMark = true) {
+  standUp();
+  const path = findPath(me, target);
+  if (!path) return false;
+  auto = { pts: path.map((q) => [q.x, q.z]), i: 0, done: false, fail: null, since: 0, lx: me.x, lz: me.z, onArrive, user: true, target };
+  if (showMark) markAt(path[path.length - 1]);
+  return true;
+}
+
+// ── 톡: 화면 자리 → 전시물 · 앉는 자리 · 바닥(벽에 가린 것은 안 잡음) ──
+const ray = new THREE.Raycaster();
+const _ndc = new THREE.Vector2();
+const WALLISH = new Set(['photo', 'lightbox', 'eraline', 'cell', 'screen']);
+function rayBox(O, D, x0, x1, y0, y1, z0, z1) {
+  let t0 = 0;
+  let t1 = 1e9;
+  for (const [o, d, a, b] of [[O.x, D.x, x0, x1], [O.y, D.y, y0, y1], [O.z, D.z, z0, z1]]) {
+    if (Math.abs(d) < 1e-9) {
+      if (o < a || o > b) return null;
+      continue;
+    }
+    let ta = (a - o) / d;
+    let tb = (b - o) / d;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return null;
+  }
+  return t0;
+}
+function pickTap(cx, cy) {
+  _ndc.set((cx / window.innerWidth) * 2 - 1, -(cy / window.innerHeight) * 2 + 1);
+  ray.setFromCamera(_ndc, camera);
+  const O = ray.ray.origin;
+  const D = ray.ray.direction;
+  // 바닥까지 따라가기: 벽 · 칸막이에 막히면 거기서 멈춤
+  let tFloor = null;
+  let tBlock = 60;
+  let prev = 0;
+  for (let t = 0.3; t < 60; t += 0.08) {
+    const x = O.x + D.x * t;
+    const y = O.y + D.y * t;
+    const z = O.z + D.z * t;
+    if (!openAt(x, z)) {
+      tBlock = t;
+      break;
+    }
+    if (y <= heightAt(x, z)) {
+      let lo = prev;
+      let hi = t;
+      for (let k = 0; k < 10; k++) {
+        const m = (lo + hi) / 2;
+        if (O.y + D.y * m <= heightAt(O.x + D.x * m, O.z + D.z * m)) hi = m;
+        else lo = m;
+      }
+      tFloor = hi;
+      break;
+    }
+    prev = t;
+  }
+  let best = tFloor != null ? { type: 'floor', t: tFloor, x: O.x + D.x * tFloor, z: O.z + D.z * tFloor } : null;
+  const limit = Math.min(tBlock + 0.25, tFloor ?? 1e9);
+  for (const p of ex.pickables) {
+    if (!p || p.pick === false) continue;
+    let t = null;
+    if (WALLISH.has(p.kind) && p.w && p.h) {
+      const nx = Math.sin(p.a);
+      const nz = Math.cos(p.a);
+      const den = D.x * nx + D.z * nz;
+      if (den >= -1e-4) continue; // 등 돌린 면
+      t = ((p.x - O.x) * nx + (p.z - O.z) * nz) / den;
+      if (!(t > 0)) continue;
+      const hx = O.x + D.x * t - p.x;
+      const hy = O.y + D.y * t - (p.y ?? 1.6);
+      const hz = O.z + D.z * t - p.z;
+      const u = hx * Math.cos(p.a) - hz * Math.sin(p.a);
+      if (Math.abs(u) > p.w / 2 + 0.08 || Math.abs(hy) > p.h / 2 + 0.08) continue;
+    } else if (p.kind === 'plinth' || p.kind === 'pedestal') {
+      const r = p.kind === 'plinth' ? 0.5 : 0.95;
+      t = rayBox(O, D, p.x - r, p.x + r, 0, (p.y ?? 1) + 0.45, p.z - r, p.z + r);
+    }
+    if (t == null || t > limit) continue;
+    if (!best || t < best.t) best = { type: 'exhibit', t, p };
+  }
+  for (const s of SEATS) {
+    const hw = s.kind === 'step' ? 0.7 : 0.45;
+    const t = rayBox(O, D, s.x - (s.kind === 'step' ? 0.45 : hw), s.x + (s.kind === 'step' ? 0.45 : hw), s.top - 0.5, s.top + 0.3, s.z - hw, s.z + hw);
+    if (t == null || t > limit) continue;
+    if (!best || t < best.t) best = { type: 'seat', t, s };
+  }
+  return best;
+}
+let lastTap = null; // 시험용: 마지막 톡이 무엇을 골랐나
+let tapSeq = 0;
+function onTap(cx, cy) {
+  if (phase !== 'visit') return;
+  const hit = pickTap(cx, cy);
+  tapSeq++;
+  lastTap = hit ? { seq: tapSeq, type: hit.type, x: hit.x ?? hit.p?.x ?? hit.s?.x, z: hit.z ?? hit.p?.z ?? hit.s?.z, kind: hit.p?.kind ?? hit.s?.kind ?? null, id: hit.p?.id ?? null } : { seq: tapSeq, type: 'none' };
+  if (!hit) return;
+  if (hit.type === 'exhibit') {
+    const p = hit.p;
+    const spot = standSpot(p);
+    const face = () => {
+      me.a = spot.a;
+      if (!(controls.lastLook() > performance.now() - 2000)) yaw = spot.a;
+      openSlot(p);
+    };
+    if (Math.hypot(me.x - spot.x, me.z - spot.z) < 0.6) face();
+    else walkTo(spot, face);
+  } else if (hit.type === 'seat') {
+    const f = seatFront(hit.s);
+    const sit = () => {
+      me.a = f.a;
+      const tryS = () => {
+        if (!emote(1, hit.s)) setTimeout(tryS, 200); // 0.8초 제한에 걸리면 조금 뒤에
+      };
+      tryS();
+    };
+    if (Math.hypot(me.x - f.x, me.z - f.z) < 0.5) sit();
+    else walkTo(f, sit);
+  } else walkTo({ x: hit.x, z: hit.z });
+}
+
+// 바닥 도착 표시: 얇은 빛 고리가 잠깐 퍼졌다 사라짐
+const mark = new THREE.Mesh(
+  new THREE.RingGeometry(0.2, 0.27, 40).rotateX(-Math.PI / 2),
+  new THREE.MeshBasicMaterial({ color: '#fff3dd', transparent: true, opacity: 0, depthWrite: false, toneMapped: false }),
+);
+mark.renderOrder = 3;
+mark.visible = false;
+scene.add(mark);
+let markT = -1;
+function markAt(q) {
+  mark.position.set(q.x, heightAt(q.x, q.z) + 0.03, q.z);
+  mark.visible = true;
+  markT = 0;
 }
 
 // ── 그리기 ───────────────────────────────────────────────────
@@ -508,7 +672,12 @@ function setSpace(sp) {
   rig = SC.moodLights(sp, scene);
   const RIM_K = { garden: 0.22, story: 0.55, wall: 0.65, room1000: 0.8, lounge: 0.4 };
   const m = rig && rig.to;
-  if (m) setRim(new THREE.Color(m.dir).getStyle(), RIM_K[sp] ?? 0.5, m.from, sp === 'room1000' ? 0.25 : 0.6);
+  if (m) {
+    // 공간 빛 색: 예전엔 16진수, 지금은 선형 [r, g, b] — 둘 다 받음
+    const c = Array.isArray(m.dir) ? new THREE.Color().setRGB(m.dir[0], m.dir[1], m.dir[2]) : new THREE.Color(m.dir);
+    const night = sp === 'garden' && SC.NIGHT;
+    setRim(c.getStyle(), night ? 0.7 : RIM_K[sp] ?? 0.5, m.from, sp === 'room1000' ? 0.25 : 0.6);
+  }
   if (!prefetched.has(sp)) {
     prefetched.add(sp);
     ex.prefetch(sp);
@@ -527,28 +696,66 @@ function loop(now) {
   if (frozen) return;
   clock += dt;
   if (phase === 'visit') {
-    const look = controls.look();
+    const look = controls.look(dt);
     yaw += look.dYaw;
     pitchOff = Math.min(0.7, Math.max(-0.55, pitchOff + look.dPitch));
     if (!look.dragging) pitchOff *= Math.exp(-dt * 0.5); // 손을 떼면 천천히 공간 기본 시선으로
-    const inp = autoInput(dt) || controls.read();
-    if (inp.mx || inp.mz) {
-      standUp();
-      const sp = SPEED * (inp.run ? 1.6 : 1) * dt;
+    zoomMul = Math.min(1.5, Math.max(0.5, zoomMul * look.zoom)); // 두 손가락 · 휠: 가까이/멀리
+    const hand = controls.read();
+    const poked = controls.poked();
+    if (auto && !auto.done && (poked || controls.joyOn() || hand.speed > 0)) {
+      auto.done = true; // 걷는 중 조이스틱 · 키를 만지면 멈춤(톡 걷기보다 먼저 봄)
+      auto.onArrive = null;
+    }
+    const tapAt = controls.tap();
+    if (tapAt) onTap(tapAt.x, tapAt.y);
+    let wx = 0;
+    let wz = 0;
+    let speed = 0;
+    let maxGo = Infinity;
+    const ai = autoInput(dt);
+    if (ai) ({ wx, wz, speed, maxGo } = ai);
+    else if (hand.speed > 0) {
       const fx = Math.sin(yaw);
       const fz = Math.cos(yaw);
-      const dx = (fx * inp.mz - Math.cos(yaw) * inp.mx) * sp;
-      const dz = (fz * inp.mz + Math.sin(yaw) * inp.mx) * sp;
-      // 한 번에 0.2m 씩 나눠 움직임(빠를 때 얇은 벽을 건너뛰지 않게)
+      wx = fx * hand.mz - Math.cos(yaw) * hand.mx;
+      wz = fz * hand.mz + Math.sin(yaw) * hand.mx;
+      speed = hand.speed;
+    }
+    if (speed > 0) {
+      standUp();
+      const step = Math.min(SPEED * speed * dt, maxGo);
+      const dx = wx * step;
+      const dz = wz * step;
+      // 한 번에 0.2m 씩 나눠 움직임(빠를 때 얇은 벽을 건너뛰지 않게). 막히면 조금 비튼 쪽으로 미끄러져 둥근 받침 · 의자를 돌아감
       const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
       const x0 = me.x;
       const z0 = me.z;
-      for (let i = 0; i < n; i++) Object.assign(me, move(me, dx / n, dz / n));
+      for (let i = 0; i < n; i++) {
+        const sx = dx / n;
+        const sz = dz / n;
+        const want = Math.hypot(sx, sz);
+        let q = move(me, sx, sz);
+        if (Math.hypot(q.x - me.x, q.z - me.z) < want * 0.5) {
+          for (const r of [0.45, -0.45, 0.9, -0.9]) {
+            const c = Math.cos(r);
+            const sn = Math.sin(r);
+            const q2 = move(me, sx * c - sz * sn, sx * sn + sz * c);
+            if (Math.hypot(q2.x - me.x, q2.z - me.z) > want * 0.6) {
+              q = q2;
+              break;
+            }
+          }
+        }
+        Object.assign(me, q);
+      }
       const went = Math.hypot(me.x - x0, me.z - z0);
       me.moving = went > 1e-4;
       walkPhase += Math.min(14, (went / Math.max(dt, 1e-3)) * STRIDE) * dt; // 걸음 빠르기 = 실제로 간 빠르기
       if (Math.hypot(dx, dz) > 1e-5) me.a = angLerp(me.a, Math.atan2(dx, dz), Math.min(1, dt * 10));
-      if (!look.dragging && !(auto && !auto.done) && inp.mz > 0.3) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.6)); // 앞으로 걸으면 카메라가 천천히 뒤로 붙음
+      // 카메라가 천천히 내 뒤로: 손으로 돌린 뒤 2초는 기다림, 손으로 걸을 땐 앞으로 갈 때만(뒤 · 옆걸음에 빙빙 돌지 않게)
+      const forward = ai ? true : hand.mz > 0.3;
+      if (!look.dragging && forward && performance.now() - controls.lastLook() > 2000) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.4));
     } else me.moving = false;
     sendPos(now);
     // 가까운 전시물
@@ -590,9 +797,10 @@ function loop(now) {
   myGlow.position.copy(lantern);
   // 카메라: 사람 뒤 · 위에서 조금 내려다봄, 벽 · 칸막이 앞에서 멈춤
   const pitch = Math.min(0.95, Math.max(-0.35, (PITCH[space] ?? 0.28) + pitchOff));
-  const cw = camWant(me, me.y - (me.sitting ? SIT_DROP * 0.6 : 0), yaw, pitch, camDist, GAZE[space] || 0);
+  const dist = camDist * zoomMul;
+  const cw = camWant(me, me.y - (me.sitting ? SIT_DROP * 0.6 : 0), yaw, pitch, dist, GAZE[space] || 0);
   const c0 = cameraClamp(cw.target, cw.want);
-  const c = cameraClamp(cw.target, liftCam(cw.target, c0, camDist * Math.cos(pitch))); // 좁은 곳: 위로(천장 아래까지)
+  const c = cameraClamp(cw.target, liftCam(cw.target, c0, dist * Math.cos(pitch))); // 좁은 곳: 위로(천장 아래까지)
   if (camSnap) camPos.set(c.x, c.y, c.z);
   else camPos.lerp(_v.set(c.x, c.y, c.z), 1 - Math.exp(-dt * 7));
   camSnap = false;
@@ -609,6 +817,16 @@ function loop(now) {
       const r = fly.resolve;
       fly = null;
       r();
+    }
+  }
+  if (markT >= 0) {
+    markT += dt;
+    const k = Math.min(1, markT / 0.25);
+    mark.scale.setScalar(0.6 + 0.5 * k);
+    mark.material.opacity = 0.85 * k * Math.max(0, 1 - Math.max(0, markT - 0.9) / 0.7);
+    if (markT > 1.6 || (auto && auto.done && markT > 0.5)) {
+      markT = -1;
+      mark.visible = false;
     }
   }
   walkers.update(dt);
@@ -651,7 +869,7 @@ if (DEV) {
     near: () => (nearSlot ? nearText : null),
     nearKind: () => (nearSlot ? nearSlot.kind : null),
     exhibits: () => ex !== NO_EX,
-    picks: () => ex.pickables.map((p) => ({ kind: p.kind, space: p.space ?? spaceAt(p.x, p.z), x: p.x, z: p.z, a: p.a, id: p.id ?? null, pick: p.pick !== false && !!p.ref })),
+    picks: () => ex.pickables.map((p) => ({ kind: p.kind, space: p.space ?? spaceAt(p.x, p.z), x: p.x, z: p.z, y: p.y ?? 1.5, a: p.a, id: p.id ?? null, pick: p.pick !== false && !!p.ref })),
     tp: (x, z, a) => {
       getUp();
       nearSlot = null; // 옮긴 자리에서 다시 고름(앞 자리 것이 남지 않게)
@@ -673,7 +891,17 @@ if (DEV) {
     go: (pts) => {
       auto = { pts, i: 0, done: false, fail: null, since: 0, lx: me.x, lz: me.z, seen: [space] };
     },
-    goState: () => (auto ? { done: auto.done, fail: auto.fail, i: auto.i } : null),
+    walkTo: (x, z) => walkTo({ x, z }),
+    goState: () => (auto ? { done: auto.done, fail: auto.fail, i: auto.i, n: auto.pts.length, user: !!auto.user, target: auto.target || null } : null),
+    lastTap: () => lastTap,
+    markShown: () => mark.visible,
+    yaw: () => yaw,
+    zoom: () => zoomMul,
+    camDist: () => Math.hypot(camera.position.x - me.x, camera.position.z - me.z),
+    project: (x, y, z) => {
+      const v = new THREE.Vector3(x, y, z).project(camera);
+      return { x: ((v.x + 1) / 2) * window.innerWidth, y: ((1 - v.y) / 2) * window.innerHeight, front: v.z < 1 };
+    },
     cam: () => ({ x: camera.position.x, y: camera.position.y, z: camera.position.z }),
     loaded: () => [...spaces.keys()],
     allLoaded: () => restLoaded.then(() => [...spaces.keys()]),

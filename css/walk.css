@@ -8,7 +8,10 @@
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #e8e2d6; color: var(--cream);
   font-family: 'Walk Sans', system-ui, sans-serif; -webkit-tap-highlight-color: transparent;
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  overscroll-behavior: none; touch-action: none; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* 버튼은 두 번 톡 확대 없이 바로(누르는 손짓만) */
+button, a, .main, .ghost { touch-action: manipulation; }
 #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: none; }
 
 /* 카드를 열면 그 시절 향 색이 화면 가장자리에서 안쪽으로 옅게 번짐 */
@@ -28,7 +31,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 
 /* 위: 소리 버튼 하나 */
 #hud { position: fixed; left: 0; right: 0; top: 0; height: 0; pointer-events: none; }
-#snd { position: absolute; left: 14px; top: calc(env(safe-area-inset-top) + 14px); width: 38px; height: 38px; border: 1px solid var(--line);
+#snd { position: absolute; left: calc(env(safe-area-inset-left) + 12px); top: calc(env(safe-area-inset-top) + 12px); width: 48px; height: 48px; border: 1px solid var(--line);
   border-radius: 50%; background: var(--glass); color: var(--cream); display: grid; place-items: center; pointer-events: auto;
   -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 #snd .x { display: none; }
@@ -47,22 +50,26 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #hint { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 66px); text-align: center; font-size: 13px; padding: 0 24px;
   font-weight: 500; text-shadow: 0 1px 8px rgba(8, 6, 4, 0.75); pointer-events: none; word-break: keep-all; }
 
-/* 아래: 조이스틱(왼쪽) · 행동(오른쪽) · 전시물 보기(가운데) */
-#joy { position: fixed; left: 18px; bottom: calc(env(safe-area-inset-bottom) + 22px); width: 112px; height: 112px; border-radius: 50%;
-  background: rgba(22, 19, 16, 0.26); border: 1px solid rgba(246, 239, 227, 0.26); touch-action: none; display: grid; place-items: center;
-  -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-#joy .knob { width: 46px; height: 46px; border-radius: 50%; background: rgba(246, 239, 227, 0.88); pointer-events: none;
+/* 아래: 떠다니는 조이스틱(왼쪽 아래 절반 어디든 — 엄지를 댄 자리에 생김) · 행동(오른쪽 엄지 자리) · 전시물 보기(가운데) */
+#joy { position: fixed; left: 0; top: 0; width: 104px; height: 104px; margin: -52px 0 0 -52px; border-radius: 50%;
+  background: rgba(22, 19, 16, 0.24); border: 1px solid rgba(246, 239, 227, 0.32); display: grid; place-items: center;
+  pointer-events: none; opacity: 0; transition: opacity 0.12s ease; -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
+#joy.on { opacity: 1; }
+/* 처음 한 번만: 엄지 자리 알려 주기(한 번 쓰면 사라짐) */
+#joy.ghost { opacity: 0.42; left: calc(env(safe-area-inset-left) + 74px); top: calc(100% - env(safe-area-inset-bottom) - 96px); }
+#joy .knob { width: 44px; height: 44px; border-radius: 50%; background: rgba(246, 239, 227, 0.9); pointer-events: none;
   box-shadow: 0 2px 10px rgba(6, 4, 2, 0.3); will-change: transform; }
-#emotes { position: fixed; right: 14px; bottom: calc(env(safe-area-inset-bottom) + 22px); display: flex; flex-direction: column; gap: 8px; }
-#emotes button { width: 70px; height: 38px; font-size: 14px; font-weight: 500; border-radius: 999px; background: var(--glass);
+#emotes { position: fixed; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 20px); display: flex; flex-direction: column; gap: 10px; }
+#emotes button { width: 68px; height: 56px; font-size: 15px; font-weight: 600; border-radius: 18px; background: var(--glass);
   color: var(--cream); border: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 164px);
-  max-width: calc(100vw - 48px); overflow: hidden; text-overflow: ellipsis; height: 44px; font-size: 15px; }
+#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 158px);
+  max-width: min(260px, calc(100vw - 2 * (env(safe-area-inset-right) + 96px))); overflow: hidden; text-overflow: ellipsis; height: 56px; padding: 0 24px; font-size: 16px; }
 #near:active { transform: translateX(-50%) translateY(1px); }
 
 /* 카드 = 시향지(향수 시험 종이): 흰 띠, 왼쪽 끝이 뾰족 */
 #card { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
-  width: min(calc(100vw - 20px), 400px); max-height: calc(100% - 90px); overflow: auto; filter: drop-shadow(0 8px 22px rgba(5, 4, 2, 0.32)); }
+  width: min(calc(100vw - 20px), 400px); max-height: calc(100% - 90px - env(safe-area-inset-top)); overflow: auto; filter: drop-shadow(0 8px 22px rgba(5, 4, 2, 0.32));
+  touch-action: pan-y; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
 #card .strip { background: #fbf8f2; color: #2b2419; padding: 16px 18px 14px 34px;
   clip-path: polygon(18px 0, 100% 0, 100% 100%, 18px 100%, 0 50%); }
 #card .tag { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; color: #8b6c47; }
@@ -76,7 +83,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #card .video { margin-top: 12px; width: 100%; aspect-ratio: 16 / 9; min-height: 200px; background: #000; }
 #card .video iframe { width: 100%; height: 100%; min-height: 200px; border: 0; display: block; }
 #card .row { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
-#card .row button { height: 42px; font-size: 15px; padding: 0 18px; }
+#card .row button { height: 48px; font-size: 15px; padding: 0 20px; }
 
 /* 들어오기: 아래쪽만 어둡게, 정원이 위로 보이게 */
 #entry { position: fixed; left: 0; right: 0; bottom: 0; padding: 90px 24px calc(env(safe-area-inset-bottom) + 38px); text-align: center;
@@ -96,7 +103,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #lightPanel .result { margin: 0 0 10px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 19px; line-height: 1.35; word-break: keep-all; }
 #lightPanel .msg { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #ffe0bd; word-break: keep-all; }
 #lightPanel .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-#lightPanel .btns button { height: 42px; font-size: 15px; padding: 0 18px; }
+#lightPanel .btns button { height: 48px; font-size: 15px; padding: 0 20px; }
 #lightPanel .count { margin: 10px 0 0; font-size: 12px; opacity: 0.72; word-break: keep-all; }
 #lightBtn.wait, #lightBtn.wait:disabled { opacity: 1; color: var(--ink);
   background: linear-gradient(90deg, var(--cream) var(--fill, 0%), rgba(246, 239, 227, 0.4) var(--fill, 0%)); }
