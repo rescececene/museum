@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { avatarParts, shadowMaterial, tint, glassMaterial, coreMaterial, floorGlowMaterial, floorGlowGeometry, poseParts, newPose, longHair, bodyScale, LANTERN, GLOW, HEAD_TOP, SIT_DROP } from './avatar.js';
 import { dotTexture, contactShadowMaterial, contactShadowGeometry, floorGlowTexture } from './gfx.js';
 import { move, heightAt } from './plan.js';
-import { followY, seatNear } from './walk.js';
+import { followY, seatNear, jumpY, JUMP } from './walk.js';
 
 const SPEED = 2.6; // m/s — main.js 의 걷는 빠르기와 같게
 const STRIDE = (Math.PI * 2) / 1.6; // 한 걸음 주기(두 발) = 1.6m — main.js 와 같게
@@ -94,9 +94,15 @@ export function createWalkers(scene) {
       const at = w.seat && Math.hypot(w.cx - (w.seat.x ?? w.px), w.cz - (w.seat.z ?? w.pz)) < 0.25;
       const floorY = at ? w.seat.top : heightAt(w.cx, w.cz);
       w.cy = w.cy == null ? floorY : at ? floorY : followY(w.cy, floorY, dt);
+      const jt = w.jt == null ? -1 : clock - w.jt;
+      const jy = jt >= 0 && jt < JUMP.dur && !at ? jumpY(jt) : 0;
+      w.jy = jy;
       const et = clock - w.et;
-      poseParts(pose, { k: w.ek, t: et, phase: w.ph, walking: moving || (w.seat && !at), sit: at ? w.seat.kind : null });
-      root.position.set(w.cx, w.cy, w.cz);
+      poseParts(pose, {
+        k: w.ek, t: et, phase: w.ph, walking: (moving || (w.seat && !at)) && !jy, sit: at ? w.seat.kind : null,
+        air: jy ? jt / JUMP.dur : -1, land: jt >= JUMP.dur ? (jt - JUMP.dur) / 0.2 : -1,
+      });
+      root.position.set(w.cx, w.cy + jy, w.cz);
       root.rotation.set(0, w.ca, pose.sway);
       root.updateMatrix();
       const R = root.matrix.multiply(S.makeScale(w.sc.xz, w.sc.y, w.sc.xz)); // 사람마다 키 · 어깨 조금씩
@@ -160,6 +166,10 @@ export function createWalkers(scene) {
     emote(wid, k) {
       const w = list.get(wid);
       if (!w) return;
+      if (k === 4) {
+        if (!w.s && (w.jt == null || clock - w.jt > JUMP.dur)) w.jt = clock; // 점프(공중에서 또는 앉은 채는 무시)
+        return;
+      }
       w.ek = k;
       w.et = clock;
       if (k === 1) {
@@ -175,8 +185,14 @@ export function createWalkers(scene) {
       list.clear();
     },
     count: () => list.size,
+    // 가장 가까운 다른 관람객까지 거리(없으면 Infinity) — 점프를 알릴지 정할 때
+    nearestDist(x, z) {
+      let d = Infinity;
+      for (const w of list.values()) d = Math.min(d, Math.hypot(w.cx - x, w.cz - z));
+      return d;
+    },
     // 시험용: 그리는 자리 · 높이 · 앉음 · 마지막 행동(지난 초)
-    positions: () => [...list.values()].map((w) => ({ x: w.cx, z: w.cz, y: w.cy ?? 0, s: w.s, seat: w.seat ? w.seat.kind : null, ek: w.ek, eAge: clock - w.et, head: w.head ?? 0 })),
+    positions: () => [...list.values()].map((w) => ({ x: w.cx, z: w.cz, y: w.cy ?? 0, s: w.s, seat: w.seat ? w.seat.kind : null, ek: w.ek, eAge: clock - w.et, head: w.head ?? 0, jy: w.jy || 0 })),
     update,
   };
 }

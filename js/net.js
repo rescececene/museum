@@ -9,8 +9,14 @@ export function backoffMs(tries, rand = Math.random()) {
   return Math.min(60000, Math.round(base * (1 + 0.5 * rand)));
 }
 
-export function connect({ url, dev, getState }) {
+export function connect({ url, dev, getState, log = null }) {
   const handlers = new Map();
+  // 시험용(개발 주소에서만 log 배열을 줌): 보낸 글 기록 {t, k, at}
+  const note = (o) => {
+    if (!log) return;
+    log.push({ t: o.t, k: o.k, at: Math.round(performance.now()) });
+    if (log.length > 400) log.shift();
+  };
   let ws = null;
   let status = 'connecting';
   let tries = 0;
@@ -36,7 +42,9 @@ export function connect({ url, dev, getState }) {
       if (ws !== sock) return;
       status = 'open';
       tries = 0;
-      sock.send(JSON.stringify({ t: 'hi', ...getState() }));
+      const hi = { t: 'hi', ...getState() };
+      note(hi);
+      sock.send(JSON.stringify(hi));
       emit('open');
     };
     sock.onmessage = (e) => {
@@ -85,6 +93,7 @@ export function connect({ url, dev, getState }) {
 
   function rawSend(obj) {
     if (ws && status === 'open') {
+      note(obj);
       ws.send(JSON.stringify(obj));
       return true;
     }

@@ -22,6 +22,7 @@ export function build() {
       <button type="button" data-k="0">인사</button>
       <button type="button" data-k="1" id="sitBtn">앉기</button>
       <button type="button" data-k="2">박수</button>
+      <button type="button" data-k="4">점프</button>
     </div>
     <button id="near" class="main" type="button" hidden></button>
     <section id="card" hidden>

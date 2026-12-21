@@ -347,6 +347,15 @@ export function poseParts(out, st) {
   // 다리: 걸을 때 엉덩이를 축으로 앞뒤로
   out.qLegL.setFromAxisAngle(XAXIS, -0.46 * sw);
   out.qLegR.setFromAxisAngle(XAXIS, 0.46 * sw);
+  // 점프: 공중(air 0~1)에선 두 팔을 살짝 위 · 옆으로, 착지(land 0~1) 때 몸이 살짝 내려앉음(무릎 굽힘 느낌)
+  if (st.air >= 0 && !sitting) {
+    const a = Math.sin(Math.PI * Math.min(1, st.air)) * 0.75;
+    aim(_q, restL, SHOULDER_L, 0.42, 1.22, 0.1);
+    out.qL.slerp(_q, a);
+    aim(_q, restR, SHOULDER_R, -0.34, 1.22, 0.24);
+    out.qR.slerp(_q, a * 0.8);
+  }
+  if (st.land >= 0 && st.land < 1 && !sitting) out.bob -= 0.05 * Math.sin(Math.PI * st.land);
   const drop = sitting ? -SIT_DROP : 0;
   out.upper.makeTranslation(0, drop + out.bob, 0);
   out.armL.multiplyMatrices(out.upper, jointMatrix(_m, SHOULDER_L, out.qL));

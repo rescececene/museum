@@ -312,3 +312,11 @@ export function seatFront(seat) {
   }
   return { x: seat.x + Math.sin(seat.a), z: seat.z + Math.cos(seat.a), a: seat.a + Math.PI };
 }
+
+// 점프: 위로 0.55m 포물선 0.65초(처음 · 끝 0, 가운데가 가장 높음)
+export const JUMP = { h: 0.55, dur: 0.65 };
+export function jumpY(t, J = JUMP) {
+  if (!(t > 0) || t >= J.dur) return 0;
+  const u = t / J.dur;
+  return 4 * J.h * u * (1 - u);
+}

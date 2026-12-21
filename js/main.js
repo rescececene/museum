@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { dayAt, dateOf } from './days.js';
 import { SPAWN, SPACE_NAME, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
-import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront, insideSpace } from './walk.js';
+import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront, insideSpace, jumpY, JUMP } from './walk.js';
 import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW, floorGlowMaterial, floorGlowGeometry, setFloorGlow, stepFloorGlow } from './avatar.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
@@ -20,6 +20,9 @@ const N = Math.max(2, dayAt(Date.now())); // 들어올 때의 한국 날짜
 const isMobile = matchMedia('(pointer: coarse)').matches || window.innerWidth < 700;
 const MUTE = Q.get('mute') === '1'; // 소리 없이(시험 · 원하는 사람)
 const ORDER = ['garden', 'story', 'wall', 'room1000', 'lounge']; // 걷는 순서 = 불러오는 순서
+// 서버 부담 줄이기: 점프는 내 화면에선 늘 뛰고, 남에게 알리는 건 가까이(20m) 사람이 있을 때 3초에 한 번까지만
+const JUMP_SEND_MS = 3000;
+const JUMP_NEAR_M = 20;
 
 let dev = localStorage.getItem('walk.dev');
 if (!dev || !/^[a-z0-9]{16}$/.test(dev)) {
@@ -198,7 +201,7 @@ const floorGlowFor = (sp) => (sp === 'garden' && SC.NIGHT ? 0.3 : FLOOR_GLOW[sp]
 
 // ── 상태 ─────────────────────────────────────────────────────
 let phase = 'entry';
-const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, y: heightAt(SPAWN.x, SPAWN.z), moving: false, sitting: false, sitY: 0, sitKind: null, emoteK: -1, emoteT: 9 };
+const me = { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a, y: heightAt(SPAWN.x, SPAWN.z), floorY: heightAt(SPAWN.x, SPAWN.z), moving: false, sitting: false, sitY: 0, sitKind: null, emoteK: -1, emoteT: 9, jumpT: -1, landT: 9, vx: 0, vz: 0 };
 let yaw = SPAWN.a;
 let pitchOff = 0; // 끌어서 바꾼 시선(천천히 공간 기본값으로 돌아감)
 let zoomMul = 1; // 두 손가락 · 휠로 바꾼 카메라 거리 배율
@@ -236,6 +239,7 @@ function sendPos(now) {
 
 // ── 행동: 인사 · 앉기(계단 · 벤치 · 소파, 없으면 바닥) · 박수 · 일어서기 ──
 function emote(k, seat) {
+  if (k === 1 && me.jumpT >= 0) return false; // 공중에선 [앉기] 무시
   const now = performance.now();
   if (now - lastEmote < 800) return false;
   lastEmote = now;
@@ -273,6 +277,26 @@ function getUp() {
     for (let i = 0; i < 3; i++) Object.assign(me, move(me, Math.sin(me.a) * 0.18, Math.cos(me.a) * 0.18));
   }
 }
+
+// 점프: 위로 0.55m 포물선 0.65초, 걷던 움직임은 이어 감. 공중에서 또 누르면 무시, 앉아 있으면 먼저 일어남(다음 누름에 점프)
+function jump() {
+  if (phase !== 'visit') return;
+  if (me.sitting) {
+    standUp();
+    return;
+  }
+  if (me.jumpT >= 0) return;
+  me.jumpT = 0;
+  me.landT = 9;
+  // 남에게 알림: 가까이 사람이 있고, 마지막 알림에서 3초 지났고, 서버의 행동 간격(0.8초)도 지났을 때만
+  const now = performance.now();
+  if (net && now - lastJumpSent >= JUMP_SEND_MS && now - lastEmote >= 800 && walkers.nearestDist(me.x, me.z) <= JUMP_NEAR_M) {
+    lastJumpSent = now;
+    lastEmote = now;
+    net.send({ t: 'e', k: 4 });
+  }
+}
+let lastJumpSent = -Infinity;
 
 let standTimer = null;
 function standUp() {
@@ -524,10 +548,11 @@ async function saveImage(copy = false) {
 let shareUrl = null;
 
 // ── 서버 ─────────────────────────────────────────────────────
+const sentLog = []; // 시험용: 보낸 글 기록(개발 주소에서만)
 const tupleInfo = (w) => ({ col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a: w[9] ?? 0, v: 0, s: w[10] ?? 0 });
 let people = 0; // 지금 관람 중(서버 now, 같은 방 들어옴 · 나감으로 바로 고침)
 function startNet() {
-  net = connect({ url: WS_URL, dev, getState: () => ({ day: Math.floor(visitDay() * 100) / 100, w: 1, sp: 16, x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)) }) });
+  net = connect({ url: WS_URL, dev, log: DEV ? sentLog : null, getState: () => ({ day: Math.floor(visitDay() * 100) / 100, w: 1, sp: 16, x: r2(me.x), z: r2(me.z), a: r2(wrap(me.a)) }) });
   net.on('init', (m) => {
     if (!firstInitAt) firstInitAt = performance.now();
     walkers.clear();
@@ -598,7 +623,13 @@ $('#vidBtn').addEventListener('click', () => {
   sound.duck(true);
   $('#vidBtn').hidden = true;
 });
-for (const b of document.querySelectorAll('#emotes button')) b.addEventListener('click', () => emote(Number(b.dataset.k)));
+for (const b of document.querySelectorAll('#emotes button')) b.addEventListener('click', () => (Number(b.dataset.k) === 4 ? jump() : emote(Number(b.dataset.k))));
+// 컴퓨터: 스페이스바 = 점프(누르고 있어도 한 번)
+window.addEventListener('keydown', (e) => {
+  if (e.code !== 'Space' || phase !== 'visit') return;
+  e.preventDefault();
+  if (!e.repeat) jump();
+});
 $('#snd').addEventListener('click', () => {
   if (MUTE) return;
   sound.setOn(!sound.isOn());
@@ -941,6 +972,13 @@ function loop(now) {
       wz = fz * hand.mz + Math.sin(yaw) * hand.mx;
       speed = hand.speed;
     }
+    if (speed <= 0 && me.jumpT >= 0 && Math.hypot(me.vx, me.vz) > 0.05) {
+      // 공중에선 뛰어오를 때의 움직임을 그대로 이어 감
+      const v = Math.hypot(me.vx, me.vz);
+      wx = me.vx / v;
+      wz = me.vz / v;
+      speed = v / SPEED;
+    }
     if (speed > 0) {
       standUp();
       const step = Math.min(SPEED * speed * dt, maxGo);
@@ -970,12 +1008,19 @@ function loop(now) {
       }
       const went = Math.hypot(me.x - x0, me.z - z0);
       me.moving = went > 1e-4;
+      if (me.jumpT < 0) {
+        me.vx = (me.x - x0) / Math.max(dt, 1e-3); // 뛰어오를 때 이어 갈 움직임
+        me.vz = (me.z - z0) / Math.max(dt, 1e-3);
+      }
       walkPhase += Math.min(14, (went / Math.max(dt, 1e-3)) * STRIDE) * dt; // 걸음 빠르기 = 실제로 간 빠르기
       if (Math.hypot(dx, dz) > 1e-5) me.a = angLerp(me.a, Math.atan2(dx, dz), Math.min(1, dt * 10));
       // 카메라가 천천히 내 뒤로: 손으로 돌린 뒤 2초는 기다림, 손으로 걸을 땐 앞으로 갈 때만(뒤 · 옆걸음에 빙빙 돌지 않게)
       const forward = ai ? true : hand.mz > 0.3;
       if (!look.dragging && forward && performance.now() - controls.lastLook() > 2000) yaw = angLerp(yaw, me.a, Math.min(1, dt * 1.4));
-    } else me.moving = false;
+    } else {
+      me.moving = false;
+      if (me.jumpT < 0) me.vx = me.vz = 0;
+    }
     sendPos(now);
     // 가까운 전시물
     nearQ.x = me.x;
@@ -1005,16 +1050,28 @@ function loop(now) {
       ui.lightWait(frac < 1 ? frac : null);
     }
   }
-  // 몸: 바닥 높이(계단 · 비탈)는 부드럽게, 앉으면 앉는 면
-  if (me.sitting) me.y = me.sitY;
-  else me.y = camSnap ? heightAt(me.x, me.z) : followY(me.y, heightAt(me.x, me.z), dt);
+  // 몸: 바닥 높이(계단 · 비탈)는 부드럽게, 앉으면 앉는 면, 점프는 그 위에 포물선(착지는 그 자리 바닥 높이)
+  if (me.sitting) me.floorY = me.sitY;
+  else me.floorY = camSnap ? heightAt(me.x, me.z) : followY(me.floorY, heightAt(me.x, me.z), dt);
+  let jy = 0;
+  if (me.jumpT >= 0) {
+    me.jumpT += dt;
+    if (me.jumpT >= JUMP.dur) {
+      me.jumpT = -1;
+      me.landT = 0;
+    } else jy = jumpY(me.jumpT);
+  } else if (me.landT < 9) me.landT += dt;
+  me.y = me.floorY + jy;
   me.emoteT += dt;
   avatar.position.set(me.x, me.y, me.z);
   avatar.rotation.y = me.a;
   myShadow.position.set(me.x, heightAt(me.x, me.z) + 0.02, me.z);
   myShadow.rotation.y = me.a;
   stepFloorGlow(dt);
-  avatar.userData.pose({ k: me.emoteK, t: me.emoteT, phase: walkPhase, walking: me.moving && !me.sitting });
+  avatar.userData.pose({
+    k: me.emoteK, t: me.emoteT, phase: walkPhase, walking: me.moving && !me.sitting && !jy,
+    air: me.jumpT >= 0 ? me.jumpT / JUMP.dur : -1, land: me.landT < 0.2 ? me.landT / 0.2 : -1,
+  });
   avatar.updateMatrixWorld();
   avatar.userData.lantern(lantern);
   myGlow.position.copy(lantern);
@@ -1022,7 +1079,7 @@ function loop(now) {
   // 카메라: 사람 뒤 · 위에서 조금 내려다봄, 벽 · 칸막이 앞에서 멈춤
   const pitch = Math.min(0.95, Math.max(-0.35, (PITCH[space] ?? 0.28) + pitchOff));
   const dist = camDist * zoomMul;
-  const cw = camWant(me, me.y - (me.sitting ? SIT_DROP * 0.6 : 0), yaw, pitch, dist, GAZE[space] || 0);
+  const cw = camWant(me, me.floorY + jy * 0.35 - (me.sitting ? SIT_DROP * 0.6 : 0), yaw, pitch, dist, GAZE[space] || 0); // 점프엔 카메라가 조금만 따라 오르내림
   const c0 = cameraClamp(cw.target, cw.want);
   const c = cameraClamp(cw.target, liftCam(cw.target, c0, dist * Math.cos(pitch))); // 좁은 곳: 위로(천장 아래까지)
   if (camSnap) camPos.set(c.x, c.y, c.z);
@@ -1141,6 +1198,9 @@ if (DEV) {
     },
     frames: () => frames,
     emoting: () => (me.emoteK === 0 || me.emoteK === 2) && me.emoteT < EMOTE_SEC - 0.05,
+    jumpH: () => me.y - me.floorY,
+    sent: () => sentLog.slice(),
+    jumping: () => me.jumpT >= 0,
     hands: () => avatar.userData.hands(),
     turn: (d) => {
       yaw += d; // 미리보기: 카메라만 돌려 앞모습 보기
