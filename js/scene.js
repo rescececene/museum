@@ -16,29 +16,90 @@ import * as P from './plan.js';
 // <SCENE_FILES>
 export const SCENE_FILES = {
   garden: [
-    {url: "garden.glb", bytes: 84560},
-    {url: "garden_lm.webp", bytes: 117904, lmScale: 2.97256},
-    {url: "tex/granite.webp", bytes: 85044},
+    {url: "garden.glb", bytes: 111252},
+    {url: "garden_lm.webp", bytes: 127524, lmScale: 2.63255},
+    {url: "garden_night_lm.webp", bytes: 135610, lmScale: 0.79942, night: true},
+    {url: "tex/limestone.webp", bytes: 45862},
     {url: "tex/stone_panel.webp", bytes: 5126}
   ],
-  story: [],
-  wall: [],
-  room1000: [],
-  lounge: [],
+  story: [
+    {url: "story.glb", bytes: 105512},
+    {url: "story_lm.webp", bytes: 128722, lmScale: 2.72575},
+    {url: "tex/concrete.webp", bytes: 28024},
+    {url: "tex/plaster_dark.webp", bytes: 16018}
+  ],
+  wall: [
+    {url: "wall.glb", bytes: 80044},
+    {url: "wall_lm.webp", bytes: 118538, lmScale: 2.60135},
+    {url: "tex/granite.webp", bytes: 85044},
+    {url: "tex/plaster_dark.webp", bytes: 16018}
+  ],
+  room1000: [
+    {url: "room1000.glb", bytes: 144436},
+    {url: "room1000_lm.webp", bytes: 25822, lmScale: 6.73658},
+    {url: "tex/clay_red.webp", bytes: 18826},
+    {url: "tex/wood_dark.webp", bytes: 73298}
+  ],
+  lounge: [
+    {url: "lounge.glb", bytes: 28900},
+    {url: "lounge_lm.webp", bytes: 35140, lmScale: 7.20351},
+    {url: "tex/fabric.webp", bytes: 6606},
+    {url: "tex/plaster_beige.webp", bytes: 888},
+    {url: "tex/wood_oak.webp", bytes: 80000}
+  ],
 };
 // </SCENE_FILES>
 
 const BASE = new URL('../scene/', import.meta.url);
 
-// ── 공간마다 빛 분위기 ──
-// hemi: 움직이는 것의 바탕 빛(위 · 아래 색, 세기) · dir: 주 빛(색 · 세기 · 오는 쪽) · gain: 사진 밝기 · bg: 빈 곳 색
-const MOOD = {
-  garden: { sky: 0xf3eee4, ground: 0xc9bba3, hemi: 1.9, dir: 0xfff0d8, dirI: 1.6, from: [-0.15, 0.866, 0.477], gain: 1.0, bg: 0xe8e2d6 },
-  story: { sky: 0x8d8780, ground: 0x2a2724, hemi: 0.55, dir: 0xffe2bd, dirI: 0.9, from: [0.2, 1, 0.3], gain: 0.92, bg: 0x111012 },
-  wall: { sky: 0xb4c2ff, ground: 0x2b2f52, hemi: 0.8, dir: 0xdfe6ff, dirI: 1.0, from: [-1, 0.5, 0], gain: 1.0, bg: 0x0d0f1c },
-  room1000: { sky: 0x4a3a30, ground: 0x1a120d, hemi: 0.45, dir: 0xffc88e, dirI: 0.7, from: [0, 1, 0.2], gain: 0.8, bg: 0x070605 },
-  lounge: { sky: 0xf1e3cf, ground: 0x9b8063, hemi: 1.2, dir: 0xffe1bb, dirI: 1.0, from: [0.3, 1, -0.2], gain: 0.95, bg: 0x2b2520 },
+// ── 밤 정원: 한국 시간 저녁 7시 ~ 아침 6시(들어올 때 한 번 정함). ?night=1 · ?night=0 으로 강제 ──
+const QS = typeof location !== 'undefined' ? new URLSearchParams(location.search) : new URLSearchParams();
+export function isNight(date = new Date()) {
+  if (QS.get('night') === '1') return true;
+  if (QS.get('night') === '0') return false;
+  const kst = (date.getUTCHours() + 9) % 24;
+  return kst >= 19 || kst < 6;
+}
+export const NIGHT = isNight();
+
+// 빛 번짐(블룸) 추천값 — 웹 화면 담당이 gfx.js 에서(UnrealBloom: 선형 HDR 값 기준 문턱)
+// 빛나는 면 밝기: 빛 상자 1.6 · 칸 벽 2.3~2.6 · 1000일 방 고리 3 · 쉼터 천장 판 3.5 · 정원 햇살 무늬 최대 ~2.3
+export const BLOOM = {
+  garden: { strength: 0.32, radius: 0.55, threshold: 1.7 },
+  garden_night: { strength: 0.7, radius: 0.7, threshold: 0.9 },
+  story: { strength: 0.6, radius: 0.6, threshold: 1.05 },
+  wall: { strength: 0.75, radius: 0.75, threshold: 1.2 },
+  room1000: { strength: 0.85, radius: 0.8, threshold: 0.85 },
+  lounge: { strength: 0.4, radius: 0.5, threshold: 1.6 },
 };
+export function bloomFor(spaceId) {
+  return (spaceId === 'garden' && NIGHT ? BLOOM.garden_night : BLOOM[spaceId]) || BLOOM.garden;
+}
+
+// 움직이는 빛(숨쉬기 · 흔들림)이 함께 쓰는 시간
+const UT = { value: 0 };
+const pulses = { wall: 1, room1000: 1 };
+// 빛의 벽 칸 · 1000일 방 띠 빛의 지금 세기(1 = 구운 그대로) — 전시물 쪽 빛을 맞출 때
+export function glowPulse(spaceId) {
+  return pulses[spaceId] ?? 1;
+}
+
+// 1000일 방 둥근 천장(구운 판과 임시 판이 같은 모양) — 별은 이 안쪽에(전시물 담당이 씀)
+// 벽 높이 y0 까지 붉은 흙벽, 그 위 띠 조명 가림 턱 안쪽(r)에서 꼭대기(top)까지 반타원
+export const DOME = { x: 0, z: 26, r: 9.43, y0: 4.4, top: 9.0 };
+
+// ── 공간마다 빛 분위기(움직이는 것 · MeshStandard 용) ──
+// 구운 빛과 같은 단위(three r155+ 물리 단위: 방향광 세기 = 블렌더 해 세기, 반구광 세기 = π × 구운 바탕 밝기)
+// sky · ground: 반구광 위 · 아래 색(선형) · hemi: 세기 · dir: 주 빛 색(선형) · dirI: 세기 · from: 빛이 오는 쪽 · gain: 사진 밝기 · bg: 빈 곳 색
+const MOOD = {
+  garden: { sky: [0.92, 0.93, 0.96], ground: [0.52, 0.5, 0.47], hemi: 1.9, dir: [1.0, 0.93, 0.84], dirI: 1.5, from: [-0.15, 0.866, 0.477], gain: 0.6, bg: 0xe9e7e2 },
+  story: { sky: [0.5, 0.46, 0.42], ground: [0.16, 0.14, 0.12], hemi: 0.55, dir: [1.0, 0.84, 0.66], dirI: 1.6, from: [0.25, 1, 0.15], gain: 1.0, bg: 0x0d0c0c },
+  wall: { sky: [0.16, 0.16, 0.28], ground: [0.55, 0.62, 0.92], hemi: 1.7, dir: [0.86, 0.9, 1.0], dirI: 2.4, from: [1, 0.25, 0], gain: 1.3, bg: 0x070915 },
+  room1000: { sky: [0.16, 0.08, 0.04], ground: [0.04, 0.025, 0.015], hemi: 1.0, dir: [1.0, 0.72, 0.46], dirI: 0.9, from: [0, 1, 0.05], gain: 0.8, bg: 0x050404 },
+  lounge: { sky: [0.95, 0.86, 0.74], ground: [0.45, 0.31, 0.2], hemi: 2.3, dir: [1.0, 0.86, 0.7], dirI: 1.3, from: [0.2, 1, -0.1], gain: 1.1, bg: 0x2b2520 },
+  garden_night: { sky: [0.05, 0.065, 0.12], ground: [0.16, 0.11, 0.07], hemi: 1.1, dir: [0.62, 0.72, 1.0], dirI: 0.3, from: [0.55, 0.77, -0.32], gain: 0.55, bg: 0x04060c },
+};
+const moodOf = (id) => (id === 'garden' && NIGHT ? MOOD.garden_night : MOOD[id]);
 
 export function setupRenderer(renderer) {
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -48,7 +109,7 @@ export function setupRenderer(renderer) {
 }
 
 export function photoGain(spaceId) {
-  return (MOOD[spaceId] || MOOD.garden).gain;
+  return (moodOf(spaceId) || MOOD.garden).gain;
 }
 
 // ── 움직이는 것을 위한 빛(장면에 하나씩, 공간이 바뀌면 부드럽게 옮겨 감) ──
@@ -66,11 +127,11 @@ function ensureRig() {
   rig.dir.name = 'scene:dir';
   rig.dir.target.name = 'scene:dir-target';
   _scene.add(rig.hemi, rig.dir, rig.dir.target);
-  applyMood(MOOD.garden, 1);
+  applyMood(moodOf('garden'), 1);
 }
 
 function applyMood(m, k) {
-  const c = (hex) => new THREE.Color(hex);
+  const c = (v) => (Array.isArray(v) ? new THREE.Color(v[0], v[1], v[2]) : new THREE.Color(v));
   rig.hemi.color.lerp(c(m.sky), k);
   rig.hemi.groundColor.lerp(c(m.ground), k);
   rig.hemi.intensity += (m.hemi - rig.hemi.intensity) * k;
@@ -89,7 +150,7 @@ export function moodLights(spaceId, scene) {
   if (!MOOD[spaceId]) return rig;
   _moodAuto = false;
   _moodId = spaceId;
-  rig.to = MOOD[spaceId];
+  rig.to = moodOf(spaceId);
   return rig;
 }
 
@@ -121,6 +182,7 @@ export async function loadSpace(id, scene) {
   if (!baked) buildFallback(id, group);
   group.userData.baked = baked;
   if (id === 'garden') addGardenExtras(group);
+  if (id === 'wall') addWallExtras(group);
   loaded.set(id, group);
   if (scene) scene.add(group);
   return group;
@@ -129,9 +191,28 @@ export async function loadSpace(id, scene) {
 // ── 매 프레임 ──
 const _v = new THREE.Vector3();
 export function updateScene(dt, t, camera) {
+  UT.value = t;
   for (const w of waters) {
     w.uniforms.uTime.value = t;
     if (camera) w.uniforms.uCam.value.copy(camera.getWorldPosition(_v));
+  }
+  // 빛의 벽: 칸 벽 쪽이 아주 천천히 숨쉬듯(9초)
+  const wall = loaded.get('wall');
+  if (wall && wall.userData.baked) {
+    const k = 1 + 0.07 * Math.sin((t * Math.PI * 2) / 9);
+    pulses.wall = k;
+    for (const m of wall.userData.lmMats) m.lightMapIntensity = m.userData.lmBase * (1 + (k - 1) * 0.8);
+    const e = wall.userData.emit;
+    if (e.e_cell) e.e_cell.color.copy(e.e_cell.userData.colorBase).multiplyScalar(k);
+    if (e.e_ceilgrid) e.e_ceilgrid.color.copy(e.e_ceilgrid.userData.colorBase).multiplyScalar(k);
+    if (e.e_floor) e.e_floor.color.copy(e.e_floor.userData.colorBase).multiplyScalar(1 + (k - 1) * 0.5);
+  }
+  // 1000일 방: 벽 띠 빛이 촛불처럼 아주 미세하게
+  const room = loaded.get('room1000');
+  if (room && room.userData.baked) {
+    const f = 1 + 0.016 * Math.sin(t * 7.3) + 0.011 * Math.sin(t * 12.9 + 1.7) + 0.009 * Math.sin(t * 3.1 + 0.4);
+    pulses.room1000 = f;
+    for (const m of room.userData.lmMats) m.lightMapIntensity = m.userData.lmBase * f;
   }
   if (!rig.hemi) return;
   if (_moodAuto && camera) {
@@ -139,7 +220,7 @@ export function updateScene(dt, t, camera) {
     const sid = P.spaceAt(_v.x, _v.z);
     if (sid && sid !== _moodId) {
       _moodId = sid;
-      rig.to = MOOD[sid];
+      rig.to = moodOf(sid);
     }
   }
   if (rig.to) applyMood(rig.to, 1 - Math.exp(-(dt || 0.016) * 2.5));
@@ -151,42 +232,45 @@ export function updateScene(dt, t, camera) {
 // <MATS>
 const MATS = {
   g_wall: { tex: 'stone_panel', tint: [1.0, 1.0, 1.0] },
-  g_floor: { tex: 'granite', tint: [2.6, 2.56, 2.48] },
-  g_step: { tex: 'granite', tint: [2.9, 2.86, 2.78] },
-  g_rim: { tex: 'stone_panel', tint: [0.86, 0.86, 0.85] },
-  g_basin: { tex: 'granite', tint: [0.55, 0.78, 0.74] },
+  g_floor: { tex: 'limestone', tint: [0.94, 0.98, 1.06] },
+  g_step: { tex: 'limestone', tint: [0.99, 1.03, 1.11] },
+  g_rim: { tex: 'limestone', tint: [1.05, 1.09, 1.17] },
+  g_basin: { tex: 'limestone', tint: [0.5, 0.8, 0.8] },
   g_cube: { tex: 'stone_panel', tint: [1.0, 1.0, 1.0] },
   s_wall: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
-  s_floor: { tex: 'concrete', tint: [0.9, 1.08, 1.32] },
-  s_ceil: { color: [0.012, 0.012, 0.013] },
+  s_floor: { tex: 'concrete', tint: [0.86, 1.08, 1.4] },
+  s_ceil: { color: [0.06, 0.058, 0.056] },
   s_part: { tex: 'plaster_dark', tint: [2.1, 2.0, 1.92] },
+  s_beam: { tex: 'plaster_dark', tint: [1.2, 1.15, 1.1] },
   black: { color: [0.018, 0.018, 0.02] },
   rail: { color: [0.03, 0.03, 0.032] },
   w_wall: { tex: 'plaster_dark', tint: [0.62, 0.66, 1.25] },
   w_floor: { tex: 'granite', tint: [0.62, 0.68, 1.25] },
   w_ceil: { color: [0.01, 0.011, 0.02] },
   w_cell: { color: [0.62, 0.64, 0.72] },
-  r_wall: { tex: 'clay_red', tint: [1.0, 1.0, 1.0] },
+  r_wall: { tex: 'clay_red', tint: [0.85, 0.85, 0.85] },
   r_floor: { tex: 'wood_dark', tint: [0.9, 0.9, 0.9] },
   r_dome: { color: [0.006, 0.0055, 0.005] },
   r_ped: { color: [0.025, 0.021, 0.018] },
   r_bench: { tex: 'wood_dark', tint: [1.2, 1.15, 1.1] },
-  l_wall: { tex: 'plaster_beige', tint: [1.3, 1.38, 1.55] },
-  l_floor: { tex: 'wood_oak', tint: [0.95, 0.95, 0.95] },
-  l_ceil: { tex: 'plaster_beige', tint: [1.5, 1.6, 1.8] },
+  l_wall: { tex: 'plaster_beige', tint: [1.3, 1.55, 1.95] },
+  l_floor: { tex: 'wood_oak', tint: [0.82, 0.9, 1.0] },
+  l_ceil: { tex: 'plaster_beige', tint: [1.4, 1.75, 2.4] },
   l_sofa: { tex: 'fabric', tint: [1.4, 1.35, 1.25] },
   l_wood: { tex: 'wood_oak', tint: [0.6, 0.55, 0.5] },
-  e_box: { emit: [2.2, 2.134, 2.046] },
+  e_box: { emit: [1.6, 1.552, 1.488] },
   e_cell: { emit: [2.236, 2.34, 2.6] },
   e_line: { emit: [2.25, 2.4, 3.0] },
+  e_floor: { emit: [0.558, 0.63, 0.9] },
+  e_text: { emit: [0.814, 0.77, 1.1] },
   e_ceilgrid: { emit: [1.12, 1.216, 1.6] },
-  e_cove: { emit: [40.0, 24.8, 13.6] },
+  e_cove: { emit: [36.0, 22.32, 12.24] },
   e_ring: { emit: [3.0, 1.98, 1.14] },
   e_panel: { emit: [3.5, 3.01, 2.45] },
   e_screen: { emit: [0.225, 0.23, 0.25] },
-  canopy0: { color: [0.15, 0.145, 0.138], unlit: true },
-  canopy1: { color: [0.105, 0.101, 0.096], unlit: true },
-  canopy2: { color: [0.072, 0.07, 0.067], unlit: true },
+  canopy0: { color: [0.12, 0.117, 0.112], unlit: true },
+  canopy1: { color: [0.09, 0.087, 0.083], unlit: true },
+  canopy2: { color: [0.07, 0.068, 0.065], unlit: true },
 };
 // </MATS>
 const texCache = new Map();
@@ -213,7 +297,11 @@ function loadTex(url, srgb = true) {
 async function loadBaked(id, group) {
   const files = SCENE_FILES[id];
   const glbF = files.find((f) => f.url.endsWith('.glb'));
-  const lmF = files.find((f) => f.url.includes('_lm.'));
+  const lms = files.filter((f) => f.url.includes('_lm.'));
+  const lmF = (NIGHT && lms.find((f) => f.night)) || lms.find((f) => !f.night) || lms[0];
+  group.userData.night = !!(lmF && lmF.night);
+  group.userData.lmMats = [];
+  group.userData.emit = {};
   const [buf, lm] = await Promise.all([
     fetch(new URL(glbF.url, BASE)).then((r) => {
       if (!r.ok) throw new Error(`${glbF.url} ${r.status}`);
@@ -232,8 +320,12 @@ async function loadBaked(id, group) {
     const hasLm = !!part.geometry.attributes.uv1 && !!lm;
     const key = `${part.material}|${hasLm}`;
     if (!cache.has(key)) cache.set(key, makeMaterial(part.material, hasLm ? lm : null, lmF ? lmF.lmScale : 1));
-    const mesh = new THREE.Mesh(part.geometry, await cache.get(key));
+    const mat = await cache.get(key);
+    const mesh = new THREE.Mesh(part.geometry, mat);
     mesh.name = part.name;
+    if (mat.lightMap && !group.userData.lmMats.includes(mat)) group.userData.lmMats.push(mat);
+    if (MATS[mat.name] && MATS[mat.name].emit) group.userData.emit[mat.name] = mat;
+    if (MATS[mat.name] && MATS[mat.name].unlit) mesh.userData.unlit = true;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     mesh.userData.static = true;
@@ -247,6 +339,7 @@ async function makeMaterial(name, lm, lmScale) {
   if (spec.emit) {
     const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(...spec.emit) });
     m.name = key;
+    m.userData.colorBase = m.color.clone();
     return m;
   }
   const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(...(spec.tint || spec.color || [1, 1, 1])) });
@@ -255,7 +348,9 @@ async function makeMaterial(name, lm, lmScale) {
   if (lm && !spec.unlit) {
     m.lightMap = lm;
     m.lightMapIntensity = Math.PI * lmScale; // three: indirectDiffuse += lightMap · intensity / π → 구운 빛 그대로
+    m.userData.lmBase = m.lightMapIntensity;
   }
+  m.userData.colorBase = m.color.clone();
   return m;
 }
 
@@ -338,34 +433,250 @@ function parseGlb(buf) {
 const SKY = [0.72 * 4.0, 0.81 * 4.0, 0.95 * 4.0]; // 블렌더 하늘(선형) × 세기
 const SUN_TO = new THREE.Vector3(-0.15, 0.866, 0.477).normalize(); // 해 쪽(빛이 오는 쪽)
 const CANOPY = [
-  [11.0, 0.95, 0.2, 0.0],
-  [11.3, 1.25, 0.27, 21.0],
-  [11.6, 1.6, 0.34, 41.0],
+  [13.0, 0.8, 0.16, 0.0],
+  [13.4, 1.3, 0.26, 21.0],
+  [13.8, 2.6, 0.5, 41.0],
 ]; // 높이 · 간격 · 막대 폭 · 돌림(도)
+const GARDEN_OUT = { x0: -17.75, x1: 17.75, z0: -13.9, z1: 14.75, top: 12.2 }; // 뒤 벽 둘레 · 높이(물에 비칠 때 벽인지 하늘인지)
+const NIGHT_SKY = [0.006, 0.009, 0.022];
 function addGardenExtras(group) {
-  // 하늘(차양 구멍 사이로 보임) — 빛 계산 없이 밝게
+  const night = group.userData.night || (!group.userData.baked && NIGHT);
+  // 하늘(차양 구멍 · 벽 윗선과 차양 사이로 보임) — 정원을 크게 감싸는 상자, 빛 계산 없이
   const sky = new THREE.Mesh(
-    new THREE.PlaneGeometry(90, 80),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(...SKY), side: THREE.DoubleSide, fog: false }),
+    new THREE.BoxGeometry(160, 80, 160),
+    new THREE.MeshBasicMaterial({ color: new THREE.Color(...(night ? NIGHT_SKY : SKY)), side: THREE.BackSide, fog: false, depthWrite: false }),
   );
-  sky.rotation.x = Math.PI / 2;
-  sky.position.set(0, 16, 0);
+  sky.position.set(0, 30, 0);
+  sky.renderOrder = -10;
   sky.name = 'garden:sky';
   group.add(sky);
   // 얕은 물(물 바닥 돌은 구워 둔 것, 그 위에 반투명 물결 면)
   const pool = P.POOL;
   const geo = new THREE.PlaneGeometry(pool.x1 - pool.x0, pool.z1 - pool.z0, 1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mat = waterMaterial();
-  const water = new THREE.Mesh(geo, mat);
+  const water = new THREE.Mesh(geo, waterMaterial(night));
   water.position.set((pool.x0 + pool.x1) / 2, WATER_Y, (pool.z0 + pool.z1) / 2);
   water.name = 'garden:water';
   water.renderOrder = 2;
   group.add(water);
+  // 물빛 일렁임: 물 바닥 · 가까운 북벽 · 동벽에 움직이는 물무늬(더하기 섞기)
+  const tint = night ? [0.45, 0.85, 1.0] : [1.0, 0.97, 0.9];
+  addCaustic(group, 'floor', [(pool.x0 + pool.x1) / 2, -0.336, (pool.z0 + pool.z1) / 2], pool.x1 - pool.x0, pool.z1 - pool.z0, tint, night ? 0.55 : 0.5);
+  addCaustic(group, 'north', [(pool.x0 + pool.x1) / 2, 2.1, -11.84], 12, 4.2, tint, night ? 0.1 : 0.26);
+  addCaustic(group, 'east', [15.84, 1.9, (pool.z0 + pool.z1) / 2], 11, 3.8, tint, night ? 0.08 : 0.2);
+  if (night) {
+    // 밤: 차양 사이 별 같은 작은 빛 · 차양은 어둡게
+    group.traverse((o) => {
+      if (o.isMesh && /^canopy/.test(o.material && o.material.name)) o.material.color.multiplyScalar(0.18);
+    });
+    group.add(sparkles({ n: 420, x0: -17.5, x1: 17.5, y0: 12.93, y1: 12.97, z0: -13.8, z1: 14.6, size: 3.4, color: [1.0, 0.93, 0.8], power: 4.0, drift: 0, seed: 7 }));
+  } else {
+    // 낮: 차양 틈으로 내려오는 빛줄기 몇 개 + 그 안을 떠다니는 먼지 반짝임 + 햇살 무늬가 숨쉬듯
+    group.add(lightShafts());
+    group.add(sparkles({ n: 260, x0: -11, x1: 12, y0: 0.4, y1: 7.5, z0: -11.4, z1: 2, size: 2.0, color: [1.0, 0.95, 0.85], power: 0.9, drift: 0.45, seed: 3 }));
+    for (const m of group.userData.lmMats || []) breathe(m);
+  }
+}
+
+// 햇살 무늬가 아주 살짝 숨쉬듯: 밝은 곳(햇살)만 ±6% 천천히, 자리마다 조금씩 다르게
+function breathe(m) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uT = UT;
+    sh.fragmentShader = 'uniform float uT;\n' + sh.fragmentShader.replace(
+      'vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );',
+      'vec4 lightMapTexel = texture2D( lightMap, vLightMapUv );\n\t\tlightMapTexel.rgb *= 1.0 + 0.06 * smoothstep( 0.42, 0.85, lightMapTexel.g ) * sin( uT * 0.85 + vLightMapUv.x * 37.0 + vLightMapUv.y * 23.0 );',
+    );
+  };
+  m.customProgramCacheKey = () => 'lm-breathe';
+  m.needsUpdate = true;
+}
+
+// 빛줄기: 해 쪽으로 기운 반투명 빛 기둥(가장자리 · 위아래로 옅어짐, 가까이 가면 사라짐)
+function lightShafts() {
+  const g = new THREE.Group();
+  g.name = 'garden:shafts';
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    uniforms: { uT: UT, uColor: { value: new THREE.Color(1.0, 0.95, 0.86) } },
+    vertexShader: /* glsl */ `
+      varying vec3 vN; varying vec3 vW; varying float vS;
+      void main() {
+        vec4 w = modelMatrix * vec4(position, 1.0);
+        vW = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vS = uv.y;
+        gl_Position = projectionMatrix * viewMatrix * w;
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uT; uniform vec3 uColor;
+      varying vec3 vN; varying vec3 vW; varying float vS;
+      void main() {
+        vec3 v = normalize(cameraPosition - vW);
+        float edge = pow(abs(dot(normalize(vN), v)), 2.2);
+        float along = sin(3.14159 * clamp(vS, 0.0, 1.0));
+        float near = smoothstep(1.2, 5.0, distance(cameraPosition, vW));
+        float flick = 0.85 + 0.15 * sin(uT * 0.6 + vW.x * 0.7 + vW.z * 0.5);
+        float a = 0.048 * edge * along * near * flick;
+        gl_FragColor = vec4(uColor * a, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const up = SUN_TO.clone();
+  const spots = [
+    [-7.5, -8.5, 0.3], [-2.6, -5.6, 0.22], [1.2, -9.6, 0.36], [8.8, -7.4, 0.32], [12.4, -10.2, 0.24], [-11.2, -10.6, 0.28],
+  ];
+  for (const [x, z, r] of spots) {
+    const y0 = 0;
+    const len = (12.9 - y0) / up.y;
+    const geo = new THREE.CylinderGeometry(r, r * 1.15, len, 14, 1, true);
+    geo.translate(0, len / 2, 0);
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y0, z);
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+    m.renderOrder = 5;
+    g.add(m);
+  }
+  return g;
+}
+
+// 반짝이는 작은 점들(먼지 · 별): 천천히 떠다니고(drift) 가끔 반짝
+function sparkles(o) {
+  const n = o.n;
+  const pos = new Float32Array(n * 3);
+  const ph = new Float32Array(n * 4);
+  let s = o.seed || 1;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) {
+    pos[i * 3] = o.x0 + (o.x1 - o.x0) * rnd();
+    pos[i * 3 + 1] = o.y0 + (o.y1 - o.y0) * rnd();
+    pos[i * 3 + 2] = o.z0 + (o.z1 - o.z0) * rnd();
+    for (let k = 0; k < 4; k++) ph[i * 4 + k] = rnd() * 6.283;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('phase', new THREE.BufferAttribute(ph, 4));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uT: UT, uColor: { value: new THREE.Color(...o.color) }, uSize: { value: o.size * Math.min(2, typeof devicePixelRatio !== 'undefined' ? devicePixelRatio : 1) }, uDrift: { value: o.drift }, uPower: { value: o.power } },
+    vertexShader: /* glsl */ `
+      attribute vec4 phase; uniform float uT; uniform float uSize; uniform float uDrift;
+      varying float vA;
+      void main() {
+        vec3 p = position + uDrift * vec3(sin(uT * 0.21 + phase.x), 0.6 * sin(uT * 0.17 + phase.y), cos(uT * 0.19 + phase.z));
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float tw = 0.5 + 0.5 * sin(uT * (0.9 + phase.w * 0.25) + phase.x * 3.0);
+        vA = 0.25 + 0.75 * pow(tw, 5.0);
+        gl_PointSize = clamp(uSize * (9.0 / -mv.z), 1.0, uSize * 2.5);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor; uniform float uPower; varying float vA;
+      void main() {
+        vec2 c = gl_PointCoord - 0.5;
+        float d = 1.0 - smoothstep(0.0, 0.5, length(c));
+        gl_FragColor = vec4(uColor * uPower * vA * d * d, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const pts = new THREE.Points(geo, mat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 6;
+  pts.name = 'garden:sparkles';
+  return pts;
+}
+
+// 물빛 일렁임(물에 비친 해 · 밤엔 물속 조명이 만든 무늬) — 판 하나, 더하기 섞기, 가장자리로 옅어짐
+function addCaustic(group, where, c, w, h, tint, power) {
+  const geo = new THREE.PlaneGeometry(w, h, 1, 1);
+  if (where === 'floor') geo.rotateX(-Math.PI / 2);
+  if (where === 'east') geo.rotateY(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    uniforms: { uT: UT, uTint: { value: new THREE.Color(...tint) }, uPower: { value: power }, uFloor: { value: where === 'floor' ? 1 : 0 } },
+    vertexShader: /* glsl */ `
+      varying vec2 vUv; varying vec3 vW;
+      void main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uT; uniform vec3 uTint; uniform float uPower; uniform float uFloor;
+      varying vec2 vUv; varying vec3 vW;
+      float caustic(vec2 uv, float t) {
+        vec2 p = mod(uv * 6.2832, 6.2832) - 250.0;
+        vec2 i = p; float c = 1.0; float inten = 0.005;
+        for (int n = 0; n < 4; n++) {
+          float tt = t * (1.0 - (3.5 / float(n + 1)));
+          i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+          c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / inten), p.y / (cos(i.y + tt) / inten)));
+        }
+        c /= 4.0;
+        c = 1.17 - pow(c, 1.4);
+        return pow(abs(c), 8.0);
+      }
+      void main() {
+        vec2 q = (uFloor > 0.5 ? vW.xz : vec2(vW.x + vW.z, vW.y * 1.6)) * 0.28;
+        float k = caustic(q, uT * 0.35);
+        vec2 e = min(vUv, 1.0 - vUv);
+        float fade = smoothstep(0.0, 0.18, e.x) * smoothstep(0.0, 0.2, e.y);
+        if (uFloor < 0.5) fade *= 1.0 - smoothstep(0.15, 1.0, vUv.y);
+        gl_FragColor = vec4(uTint * k * uPower * fade, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(...c);
+  m.renderOrder = 3;
+  m.name = `garden:caustic-${where}`;
+  group.add(m);
+}
+
+// 빛의 벽: 칸 벽 빛이 빛나는 바닥 격자에 비침(바닥 위 얇은 판, 칸 줄무늬 · 벽에서 멀어질수록 옅게)
+function addWallExtras(group) {
+  const cw = P.SLOTS.find((q) => q.kind === 'cellwall');
+  if (!cw) return;
+  const x1 = 35.85;
+  const len = 9.0;
+  const geo = new THREE.PlaneGeometry(len, cw.w + 1.2, 1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: { uT: UT, uZ0: { value: cw.z - cw.w / 2 }, uCell: { value: cw.cell }, uX1: { value: x1 }, uLen: { value: len }, uColor: { value: new THREE.Color(0.62, 0.68, 1.0) } },
+    vertexShader: /* glsl */ `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
+    fragmentShader: /* glsl */ `
+      uniform float uT; uniform float uZ0; uniform float uCell; uniform float uX1; uniform float uLen; uniform vec3 uColor;
+      varying vec3 vW;
+      void main() {
+        float d = (uX1 - vW.x) / uLen;
+        float fall = pow(1.0 - clamp(d, 0.0, 1.0), 2.2);
+        float u = (vW.z - uZ0) / uCell;
+        float col = smoothstep(0.03, 0.09, abs(fract(u) - 0.5) * -1.0 + 0.5) * step(0.0, u) * step(u, 12.0);
+        float seam = smoothstep(0.012, 0.03, abs(fract((vW.x - 18.6) / 1.4 + 0.5) - 0.5) * 1.4) * smoothstep(0.012, 0.03, abs(fract((vW.z + 11.2) / 1.4 + 0.5) - 0.5) * 1.4);
+        float breathe = 1.0 + 0.07 * sin(uT * 6.2832 / 9.0);
+        float a = 0.55 * fall * (0.35 + 0.65 * col) * seam * breathe;
+        gl_FragColor = vec4(uColor * a, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x1 - len / 2, 0.006, cw.z);
+  m.renderOrder = 3;
+  m.name = 'wall:floor-reflection';
+  group.add(m);
 }
 export const WATER_Y = -0.04;
 
-function waterMaterial() {
+function waterMaterial(night = false) {
   const canopy = CANOPY.map((c) => `open *= layerOpen(o, r, ${c[0].toFixed(3)}, ${c[1].toFixed(3)}, ${c[2].toFixed(3)}, ${((c[3] * Math.PI) / 180).toFixed(5)});`).join('\n        ');
   const m = new THREE.ShaderMaterial({
     transparent: true,
@@ -373,11 +684,12 @@ function waterMaterial() {
     uniforms: {
       uTime: { value: 0 },
       uCam: { value: new THREE.Vector3(0, 1.6, 8) },
-      uSky: { value: new THREE.Color(...SKY) },
-      uDeep: { value: new THREE.Color(0.018, 0.045, 0.042) },
-      uWall: { value: new THREE.Color(0.42, 0.4, 0.37) },
-      uCanopy: { value: new THREE.Color(0.06, 0.058, 0.055) },
+      uSky: { value: new THREE.Color(...(night ? NIGHT_SKY : SKY)) },
+      uDeep: { value: night ? new THREE.Color(0.01, 0.05, 0.06) : new THREE.Color(0.02, 0.1, 0.095) },
+      uWall: { value: night ? new THREE.Color(0.09, 0.065, 0.045) : new THREE.Color(0.62, 0.6, 0.57) },
+      uCanopy: { value: night ? new THREE.Color(0.004, 0.004, 0.006) : new THREE.Color(0.06, 0.058, 0.055) },
       uSun: { value: SUN_TO.clone() },
+      uSpecK: { value: night ? 0.0 : 1.0 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vW;
@@ -387,7 +699,7 @@ function waterMaterial() {
         gl_Position = projectionMatrix * viewMatrix * w;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime; uniform vec3 uCam; uniform vec3 uSky; uniform vec3 uDeep; uniform vec3 uWall; uniform vec3 uCanopy; uniform vec3 uSun;
+      uniform float uTime; uniform vec3 uCam; uniform vec3 uSky; uniform vec3 uDeep; uniform vec3 uWall; uniform vec3 uCanopy; uniform vec3 uSun; uniform float uSpecK;
       varying vec3 vW;
       vec2 wave(vec2 p, vec2 d, float f, float s, float a) {
         float ph = dot(p, d) * f + uTime * s;
@@ -423,12 +735,12 @@ function waterMaterial() {
         vec3 o = vW;
         float open = 1.0;
         ${canopy}
-        vec2 hp = o.xz + r.xz * ((11.0 - o.y) / max(r.y, 0.02));
-        float inside = step(abs(hp.x), 15.85) * step(abs(hp.y), 11.85);
+        vec2 hp = o.xz + r.xz * ((${GARDEN_OUT.top.toFixed(2)} - o.y) / max(r.y, 0.02));
+        float inside = step(${GARDEN_OUT.x0.toFixed(2)}, hp.x) * step(hp.x, ${GARDEN_OUT.x1.toFixed(2)}) * step(${GARDEN_OUT.z0.toFixed(2)}, hp.y) * step(hp.y, ${GARDEN_OUT.z1.toFixed(2)});
         vec3 refl = mix(uWall, mix(uCanopy, uSky, open), inside);
-        float spec = pow(max(dot(r, uSun), 0.0), 400.0) * 40.0 * open * inside;
+        float spec = pow(max(dot(r, uSun), 0.0), 400.0) * 40.0 * open * inside * uSpecK;
         vec3 col = mix(uDeep, refl, fr) + spec;
-        float alpha = clamp(0.42 + fr * 0.55 + spec, 0.0, 0.96);
+        float alpha = clamp(0.2 + fr * 0.75 + spec, 0.0, 0.96);
         gl_FragColor = vec4(col, alpha);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -514,17 +826,21 @@ function buildFallback(id, group) {
     group.add(floor);
     const gapHalf = Math.asin(2.2 / s.r);
     const wall = new THREE.Mesh(
-      new THREE.CylinderGeometry(s.r + T, s.r + T, s.ceil * 0.6, 72, 1, true, Math.PI + gapHalf, Math.PI * 2 - gapHalf * 2),
+      new THREE.CylinderGeometry(s.r - T, s.r - T, DOME.y0, 72, 1, true, Math.PI + gapHalf, Math.PI * 2 - gapHalf * 2),
       new THREE.MeshStandardMaterial({ color: c.wall, roughness: 1, side: THREE.DoubleSide }),
     );
-    wall.position.set(s.x, (s.ceil * 0.6) / 2, s.z);
+    wall.position.set(s.x, DOME.y0 / 2, s.z);
     group.add(wall);
+    const lid = new THREE.Mesh(new THREE.RingGeometry(DOME.r, s.r - T, 72), new THREE.MeshStandardMaterial({ color: c.ceil, roughness: 1, side: THREE.DoubleSide }));
+    lid.rotation.x = Math.PI / 2;
+    lid.position.set(s.x, DOME.y0, s.z);
+    group.add(lid);
     const dome = new THREE.Mesh(
-      new THREE.SphereGeometry(s.r + T, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+      new THREE.SphereGeometry(1, 48, 16, 0, Math.PI * 2, 0, Math.PI / 2),
       new THREE.MeshStandardMaterial({ color: c.ceil, roughness: 1, side: THREE.BackSide }),
     );
-    dome.scale.y = (s.ceil * 0.4) / (s.r + T);
-    dome.position.set(s.x, s.ceil * 0.6, s.z);
+    dome.scale.set(DOME.r, DOME.top - DOME.y0, DOME.r);
+    dome.position.set(DOME.x, DOME.y0, DOME.z);
     group.add(dome);
     const ped = new THREE.Mesh(new THREE.CylinderGeometry(P.PEDESTAL.r, P.PEDESTAL.r, P.PEDESTAL.h, 48), std(0x1a1614, 0.6));
     ped.position.set(P.PEDESTAL.x, r.h + P.PEDESTAL.h / 2, P.PEDESTAL.z);
@@ -541,8 +857,15 @@ function buildFallback(id, group) {
     if (d.a !== id) continue;
     box(group, fl, d.x0, d.x1, -0.1, 0, d.z0, d.z1);
   }
-  if (id === 'story')
+  if (id === 'story') {
     for (const w of P.WALLS) box(group, std(0x4a4744, 0.95), w.x0, w.x1, 0, w.h, w.z0, w.z1);
+    for (const sl of P.SLOTS) {
+      if (sl.kind !== 'plinth') continue;
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(sl.r, sl.r, sl.h, 32), std(0x141414, 0.6));
+      m.position.set(sl.x, sl.h / 2, sl.z);
+      group.add(m);
+    }
+  }
   if (id === 'garden') {
     const st = P.STEPS;
     const w = (st.x1 - st.x0) / st.n;
