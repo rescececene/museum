@@ -2153,13 +2153,14 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
     const A = textAtlas(items, 2048);
     const main = new Geo();
     const hi = new Geo();
+    // 관 이름: 벽에 새긴 글씨(조금 짙게 — 12-22 '관별로 이름 잘보이도록'), 빛은 굽기에서 이름 위 은은한 동그라미 하나(판 · 후광은 '촌스럽다'로 뺌)
     lay.signs.forEach((sg, i) => {
       const s = sg.slot;
       main.wallQuad(s, 0, s.y, s.w, s.h, WALL_N + 0.003, A.uv(i), [1, 1, 1, 1]);
       hi.wallQuad(s, 0.003, s.y - 0.004, s.w, s.h, WALL_N + 0.002, A.uv(i), [1, 1, 1, 1]);
     });
-    addTo('garden', new THREE.Mesh(hi.build(), textMat(A.tex, 'garden', '#ffffff', 0.55))).renderOrder = 1;
-    addTo('garden', new THREE.Mesh(main.build(), textMat(A.tex, 'garden', '#7d746a', 1))).renderOrder = 2;
+    addTo('garden', new THREE.Mesh(hi.build(), textMat(A.tex, 'garden', '#ffffff', 0.32))).renderOrder = 1;
+    addTo('garden', new THREE.Mesh(main.build(), textMat(A.tex, 'garden', '#4b433b', 1))).renderOrder = 2;
   }
   const textBuilt = new Set();
   const textFor = { story: buildStoryText, wall: buildWallText, garden: buildGardenText };
