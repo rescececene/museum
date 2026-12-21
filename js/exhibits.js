@@ -1,0 +1,1676 @@
+// 전시물(다시 만든 박물관) — 이야기 사진 묶음 · 빛 상자 · 시대 한 줄 · 향수병 · 빛의 벽 칸 · 응원봉 · 별 천장 · 쉼터 화면 · 정원 이름 글씨
+// 위쪽 = 화면 없이 계산(node 시험 _작업/test_exhibits.mjs) · 아래쪽 = three.js 로 그리기(buildExhibits, 브라우저에서만 three 를 부름)
+// 글 · 사진은 story.js · pool.js · content.js · annwj.js 에서만(지어내지 않음). 아직 없으면 content.js 로 대신(임시값 — data.temp).
+//
+// 쓰는 법(웹 화면 담당):
+//   const ex = await buildExhibits(root, { renderer, camera })   // root = THREE.Group
+//   ex.pickables  → plan.pickNear(ex.pickables, me) 로 고름 · ex.cardFor(p) → { tag, title, sub, lines[], image?, credit?, video?, color? }
+//   ex.update(dt, t, { x, z, space })  — 매 프레임(가까운 공간 사진 받기 · 별 반짝임 · 응원봉 숨쉬는 빛)
+//   ex.prefetch(spaceId) → Promise · ex.setStars(n) · ex.myStar(n?) → 내 별 자리 {x,y,z} · ex.dispose()
+import { SLOTS, SPACES, SPACE_NAME, packCluster, cells as gridCells, PEDESTAL, RAMP } from './plan.js';
+import { ERAS as C_ERAS, SCENES as C_SCENES } from './content.js';
+
+// ───────────────────────────── 계산(화면 없이) ─────────────────────────────
+export const STAR_CAP = 4096; // 별 자리 수(이보다 많으면 같은 자리를 다시 씀)
+export const DOME = { x: 0, z: 26, r: 10.15, y0: 5.4, top: 9.0 }; // 1000일 방 돔(scene.js 임시 방과 같은 반타원) — scene.DOME 이 있으면 그걸 씀
+const BANNED = /연속|믿어\s?달라|믿어\s?줘/;
+const KIND_RANK = { 공식사진: 0, 갤사진: 1, 무대: 2, 기사: 3, 뮤비: 4, 비하인드: 5 };
+const LOOK_COL = { floral: '#c9a3aa', sea: '#9fb9b8', bubbles: '#b7c9d3', rain: '#86a184', forest: '#9c6b7a', incense: '#8b7d70', night: '#b4a99d' }; // 임시값 색
+const SHOWS = ['더 쇼', '쇼! 음악중심', '음악중심', '인기가요', '쇼챔피언', '쇼 챔피언', '뮤직뱅크', '엠카운트다운', '엠카'];
+const CEREMONY_RE = /어워|AWARD|Award|시상|대상|가요대|골든디스크|^[A-Z0-9]{2,6}$/;
+
+const DAY0 = Date.UTC(2024, 2, 26);
+const isoOfDay = (d) => new Date(DAY0 + (d - 1) * 864e5).toISOString().slice(0, 10);
+export const fmtDate = (iso) => (iso ? String(iso).replace(/-/g, '.') : '');
+const fmtN = (n) => Number(n).toLocaleString('ko-KR');
+export function fmtViews(n) {
+  n = Math.floor(Number(n) || 0);
+  if (n < 10000) return fmtN(n);
+  const eok = Math.floor(n / 1e8);
+  const man = Math.floor((n % 1e8) / 1e4);
+  if (eok) return man ? `${fmtN(eok)}억 ${fmtN(man)}만` : `${fmtN(eok)}억`;
+  return `${fmtN(man)}만`;
+}
+export const scentName = (s) => (!s ? '' : /향$/.test(s) ? s : `${s} 향`);
+const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+// 자료 모으기: 모듈(없으면 null) → 한 묶음. temp = 임시값으로 둔 것
+export function normalizeData(mods = {}) {
+  const temp = [];
+  const st = mods.story;
+  let ERAS;
+  let DAYS;
+  let AWARDS = [];
+  let WINS = [];
+  let TOTALS = null;
+  if (st && Array.isArray(st.ERAS) && st.ERAS.length) {
+    ERAS = st.ERAS.slice();
+    DAYS = (st.DAYS || []).slice();
+    AWARDS = (st.AWARDS || []).slice();
+    WINS = (st.WINS || []).slice();
+    TOTALS = st.TOTALS && Number.isFinite(st.TOTALS.awards) && Number.isFinite(st.TOTALS.wins) ? st.TOTALS : null;
+  } else {
+    temp.push('story');
+    ERAS = C_ERAS.map((e) => ({ id: e.id, title: e.album, scent: e.scent, color: LOOK_COL[e.look] || '#b4a99d', start: isoOfDay(e.start), day: e.start, line: '', src: 'content.js' }));
+    DAYS = C_SCENES.map((s) => ({ date: s.date.replace(/\./g, '-'), day: s.day, title: s.title, line: s.line, src: 'content.js' }));
+  }
+  ERAS.sort((a, b) => (a.start < b.start ? -1 : a.start > b.start ? 1 : 0));
+  DAYS.sort(byDate);
+  AWARDS.sort(byDate);
+  WINS.sort(byDate);
+  const okPhoto = (p) => p && p.id && p.file && p.w > 0 && p.h > 0 && /^\d{4}-\d{2}-\d{2}$/.test(p.date || '') && typeof p.era === 'string';
+  let POOL = [];
+  if (mods.pool && Array.isArray(mods.pool.POOL)) POOL = mods.pool.POOL.filter(okPhoto);
+  else temp.push('pool');
+  const AW = mods.aw && mods.aw.AW ? mods.aw.AW : { videos: [] };
+  if (!(mods.aw && mods.aw.AW)) temp.push('annwj');
+  return { ERAS, DAYS, AWARDS, WINS, TOTALS, POOL, AW, temp };
+}
+
+export async function loadData() {
+  const [story, pool, aw] = await Promise.all([
+    import('./story.js').catch(() => null),
+    import('./pool.js').catch(() => null),
+    import('./annwj.js').catch(() => null),
+  ]);
+  return normalizeData({ story, pool, aw });
+}
+
+// 날짜 → 시대 id(첫 시대 전이면 null)
+export function eraOfDate(ERAS, iso) {
+  let id = null;
+  for (const e of ERAS) if (e.start <= iso) id = e.id;
+  return id;
+}
+
+// 사진 설명의 행사 이름: 'KGMA · 2026.11.07' → 'KGMA', '올린 날 2024.02.21' → '올린 날', 날짜만이면 ''
+export function captionEvent(caption) {
+  if (!caption) return '';
+  const m = String(caption).match(/^(.*?)\s*·\s*\d{4}\.\d{2}\.\d{2}$/);
+  if (m) return m[1].trim();
+  if (/^올린 날/.test(caption)) return '올린 날';
+  return '';
+}
+const showKey = (s) => String(s).replace(/SBS|MBC|KBS|[\s!·.]/g, '').toLowerCase();
+export function isMusicShow(label, WINS = []) {
+  const k = showKey(label || '');
+  if (!k) return false;
+  return [...SHOWS, ...WINS.map((w) => w.show)].some((s) => {
+    const t = showKey(s);
+    return t && (t.includes(k) || k.includes(t));
+  });
+}
+// 시상식 사진: 상 받은 날 + 설명이 시상식 이름(음악방송 · 유튜브 올린 날 아님)
+export function isCeremonyPhoto(p, D) {
+  const label = captionEvent(p.caption);
+  if (!label || label === '올린 날' || isMusicShow(label, D.WINS)) return false;
+  return CEREMONY_RE.test(label) && D.AWARDS.some((a) => a.date === p.date);
+}
+// 1위 날 음악방송 사진
+export function isWinPhoto(p, D) {
+  const label = captionEvent(p.caption);
+  return !!label && label !== '올린 날' && isMusicShow(label, D.WINS) && D.WINS.some((w) => w.date === p.date);
+}
+
+export const totalsLine = (T) => `시상식 상 ${T.awards}개 · 음악방송 1위 통산 ${T.wins}회`;
+
+// 쉼터 화면: 영상 그림 격자(4 × 3)
+function screenTiles(slot, videos) {
+  const n = videos.length;
+  if (!n) return [];
+  const cols = Math.min(4, n);
+  const rows = Math.min(3, Math.ceil(n / cols));
+  const pad = 0.12;
+  const gut = 0.05;
+  let tw = (slot.w - pad * 2 - gut * (cols - 1)) / cols;
+  let th = (tw * 9) / 16;
+  const maxH = slot.h - pad * 2;
+  if (rows * th + (rows - 1) * gut > maxH) {
+    th = (maxH - (rows - 1) * gut) / rows;
+    tw = (th * 16) / 9;
+  }
+  const rx = Math.cos(slot.a);
+  const rz = -Math.sin(slot.a);
+  return videos.slice(0, cols * rows).map((v, i) => {
+    const col = i % cols;
+    const row = Math.floor(i / cols);
+    const u = (col - (cols - 1) / 2) * (tw + gut);
+    const y = slot.y + ((rows - 1) / 2 - row) * (th + gut);
+    return { x: slot.x + rx * u, z: slot.z + rz * u, y, a: slot.a, u, w: tw, h: th, video: v, col, row };
+  });
+}
+
+// 전시물 배치 · 사진 나누기 — 같은 사진은 한 번만. 순서: 큰 날 빛 상자 → 빛의 벽(시상식 → 1위 날) → 빛 상자 채우기 → 시대 사진 묶음
+export function layoutExhibits(D) {
+  const used = new Set();
+  const free = (p) => !used.has(p.id);
+  const take = (p) => {
+    used.add(p.id);
+    return p;
+  };
+  const eraIds = new Set(D.ERAS.map((e) => e.id));
+  const first = D.ERAS.length ? D.ERAS[0].id : null;
+  const eraOf = new Map(D.ERAS.map((e) => [e.id, e]));
+  const homeEra = (p) => (p.era === 'pre' ? first : eraIds.has(p.era) ? p.era : eraOfDate(D.ERAS, p.date) || first);
+  const eraPhotos = new Map(D.ERAS.map((e) => [e.id, []]));
+  for (const p of D.POOL) {
+    const h = homeEra(p);
+    if (eraPhotos.has(h)) eraPhotos.get(h).push(p);
+  }
+  for (const list of eraPhotos.values()) list.sort((a, b) => byDate(a, b) || byId(a, b));
+
+  // 빛 상자 사진 고르기: 큰 판 → 세로 사진(빛 상자가 세로) → 공식 · 현장 사진 → 같은 멤버 혼자 사진이 겹치지 않게
+  const seen = new Map();
+  const score = (p) => (p.big ? 0 : 100) + (p.h >= p.w * 0.95 ? 0 : 20) + (KIND_RANK[p.kind] ?? 6) * 2 + (p.names && p.names.length === 1 ? (seen.get(p.names[0]) || 0) * 3 : 0);
+  const best = (list) => {
+    let b = null;
+    for (const p of list) if (!b || score(p) < score(b) || (score(p) === score(b) && (byDate(p, b) || byId(p, b)) < 0)) b = p;
+    return b;
+  };
+  const note = (p) => {
+    if (p.names && p.names.length === 1) seen.set(p.names[0], (seen.get(p.names[0]) || 0) + 1);
+  };
+  const storySlots = (id) => SLOTS.filter((s) => s.kind === 'lightbox' && s.space === 'story' && s.era === id).sort(byId);
+
+  // 1) 큰 날 사진 — 그날 사진 중 설명의 행사 이름이 큰 날 글에 있는 것 먼저(같은 날 다른 행사 사진은 뒤로)
+  const rel = (d, p) => {
+    const ev = captionEvent(p.caption);
+    if (!ev || ev === '올린 날') return 1;
+    return `${d.title} ${d.line}`.includes(ev) ? 0 : 2;
+  };
+  const boxes = new Map();
+  for (const era of D.ERAS) {
+    const n = storySlots(era.id).length;
+    const list = [];
+    for (const d of D.DAYS) {
+      if (list.length >= n) break;
+      if (eraOfDate(D.ERAS, d.date) !== era.id) continue;
+      const same = (eraPhotos.get(era.id) || []).filter((q) => free(q) && q.date === d.date);
+      const top = Math.min(...same.map((q) => rel(d, q)));
+      const p = best(same.filter((q) => rel(d, q) === top));
+      if (p) {
+        list.push({ day: d, photo: take(p) });
+        note(p);
+      }
+    }
+    boxes.set(era.id, list);
+  }
+
+  // 2) 빛의 벽 빛 상자: 시상식 사진(날짜마다 돌아가며) → 모자라면 1위 날 음악방송 사진 → 그래도 없으면 빈 상자
+  const wallSlots = ['n1', 'n2', 'n3', 's3', 's2', 's1'].map((k) => SLOTS.find((s) => s.id === `lb-wall-${k}`)).filter(Boolean); // 걷는 차례(북벽 서→동, 남벽 동→서)
+  const spread = (cands, n) => {
+    const groups = new Map();
+    for (const p of cands) {
+      if (!groups.has(p.date)) groups.set(p.date, []);
+      groups.get(p.date).push(p);
+    }
+    for (const g of groups.values()) g.sort((a, b) => score(a) - score(b) || byId(a, b));
+    const dates = [...groups.keys()].sort();
+    const out = [];
+    for (let r = 0; out.length < n; r++) {
+      let any = false;
+      for (const d of dates) {
+        const g = groups.get(d);
+        if (g[r] && out.length < n) {
+          out.push(g[r]);
+          any = true;
+        }
+      }
+      if (!any) break;
+    }
+    return out;
+  };
+  const cer = spread(D.POOL.filter((p) => free(p) && isCeremonyPhoto(p, D)), wallSlots.length).map((p) => ({ type: 'ceremony', photo: take(p) }));
+  const win = spread(D.POOL.filter((p) => free(p) && isWinPhoto(p, D)), wallSlots.length - cer.length).map((p) => ({ type: 'win', photo: take(p) }));
+  const wallItems = [...cer, ...win].sort((a, b) => byDate(a.photo, b.photo) || byId(a.photo, b.photo));
+  const awardOn = (date) => {
+    const list = D.AWARDS.filter((a) => a.date === date);
+    return list.length ? { date, event: list[0].event, names: list.map((a) => a.name) } : null;
+  };
+
+  // 3) 남은 빛 상자: 그 시대 가장 좋은 사진(큰 판) → 사진이 없으면 그 시대 큰 날 글만 → 그래도 없으면 빈 빛
+  for (const era of D.ERAS) {
+    const list = boxes.get(era.id);
+    const n = storySlots(era.id).length;
+    while (list.length < n) {
+      const p = best((eraPhotos.get(era.id) || []).filter(free));
+      if (p) {
+        list.push({ day: null, photo: take(p) });
+        note(p);
+        continue;
+      }
+      const d = D.DAYS.find((x) => eraOfDate(D.ERAS, x.date) === era.id && !list.some((b) => b.day === x));
+      list.push({ day: d || null, photo: null });
+    }
+  }
+  const lightboxes = [];
+  for (const era of D.ERAS) {
+    const list = boxes.get(era.id);
+    storySlots(era.id).forEach((s, i) => {
+      const b = list[i] || { day: null, photo: null };
+      lightboxes.push({ slot: s, space: 'story', era: era.id, type: b.day ? 'day' : b.photo ? 'photo' : 'empty', day: b.day, photo: b.photo, award: null, win: null });
+    });
+  }
+  wallSlots.forEach((s, i) => {
+    const it = wallItems[i];
+    lightboxes.push({
+      slot: s,
+      space: 'wall',
+      era: it ? homeEra(it.photo) : null,
+      type: it ? it.type : 'empty',
+      day: null,
+      photo: it ? it.photo : null,
+      award: it && it.type === 'ceremony' ? awardOn(it.photo.date) : null,
+      win: it && it.type === 'win' ? D.WINS.find((w) => w.date === it.photo.date) || null : null,
+    });
+  });
+
+  // 4) 시대 사진 묶음: 남은 사진 모두, 날짜 순
+  const clusters = [];
+  for (const s of SLOTS.filter((x) => x.kind === 'cluster')) {
+    if (!eraOf.has(s.era)) continue;
+    const photos = (eraPhotos.get(s.era) || []).filter(free);
+    photos.forEach(take);
+    clusters.push({ slot: s, era: s.era, photos, placed: packCluster(s, photos) });
+  }
+
+  const eralines = SLOTS.filter((s) => s.kind === 'eraline' && eraOf.has(s.era)).map((s) => ({ slot: s, era: eraOf.get(s.era) }));
+  const plinths = SLOTS.filter((s) => s.kind === 'plinth' && eraOf.has(s.era)).map((s) => ({ slot: s, era: eraOf.get(s.era) }));
+
+  // 5) 빛의 벽 칸: 아래 줄 왼쪽부터 상(날짜 순) → 음악방송 1위(날짜 순) → 빈 칸
+  const cw = SLOTS.find((s) => s.kind === 'cellwall');
+  const items = [...D.AWARDS.map((a) => ({ type: 'award', ...a })), ...D.WINS.map((w) => ({ type: 'win', ...w }))];
+  const cellwall = cw ? { slot: cw, cells: gridCells(cw, items), items } : null;
+  const plaque = cw && D.TOTALS ? { x: cw.x + Math.sin(cw.a) * 2.4, z: cw.z + Math.cos(cw.a) * 2.4, a: cw.a, w: 2.6, h: 0.42, text: totalsLine(D.TOTALS) } : null;
+
+  const pedestal = SLOTS.find((s) => s.kind === 'pedestal') || null;
+  const scr = SLOTS.find((s) => s.kind === 'screen');
+  const screen = scr ? { slot: scr, tiles: screenTiles(scr, (D.AW.videos || []).slice(0, 12)) } : null;
+  const signs = SLOTS.filter((s) => s.kind === 'sign' && SPACE_NAME[s.to]).map((s) => ({ slot: s, text: SPACE_NAME[s.to] }));
+
+  // ── 보기 자리(plan.pickNear 용) ──
+  const pickables = [];
+  const evName = (p) => {
+    const ev = captionEvent(p.caption);
+    return ev && ev !== '올린 날' ? ev : '';
+  };
+  const short = (s, n = 14) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  for (const c of clusters)
+    for (const q of c.placed)
+      pickables.push({ id: `photo-${q.photo.id}`, kind: 'photo', space: c.slot.space, x: q.x, z: q.z, a: q.a, y: q.y, w: q.w, h: q.h, ref: true, label: short(evName(q.photo) || eraOf.get(c.era).title), era: c.era, photo: q.photo });
+  for (const b of lightboxes) {
+    if (!b.photo && !b.day) continue;
+    const s = b.slot;
+    const label = b.day ? b.day.title : b.award ? b.award.event : b.win ? `${b.win.show} 1위` : evName(b.photo) || (eraOf.get(b.era) || {}).title || '사진';
+    pickables.push({ id: s.id, kind: 'lightbox', space: b.space, x: s.x, z: s.z, a: s.a, y: s.y, w: s.w, h: s.h, ref: true, label: short(label), era: b.era, type: b.type, day: b.day, photo: b.photo, award: b.award, win: b.win });
+  }
+  for (const e of eralines) pickables.push({ id: e.slot.id, kind: 'eraline', space: e.slot.space, x: e.slot.x, z: e.slot.z, a: e.slot.a, y: e.slot.y, w: e.slot.w, h: e.slot.h, ref: true, label: short(e.era.title), era: e.era.id });
+  for (const p of plinths) pickables.push({ id: p.slot.id, kind: 'plinth', space: p.slot.space, x: p.slot.x, z: p.slot.z, a: p.slot.a, y: p.slot.h, ref: true, label: short(scentName(p.era.scent)), era: p.era.id });
+  if (cellwall) {
+    const byCol = new Map();
+    for (const c of cellwall.cells) {
+      if (!c.item) continue;
+      if (!byCol.has(c.col)) byCol.set(c.col, []);
+      byCol.get(c.col).push(c);
+    }
+    for (const [col, list] of [...byCol.entries()].sort((p, q) => p[0] - q[0])) {
+      list.sort((p, q) => p.row - q.row);
+      const c0 = list[0];
+      pickables.push({ id: `cells-${col}`, kind: 'cell', space: cw.space, x: c0.x, z: c0.z, a: c0.a, y: list.reduce((s, c) => s + c.y, 0) / list.length, w: c0.size, h: c0.size * list.length, ref: true, label: c0.item.type === 'award' ? '수상 기록' : '1위 기록', items: list.map((c) => c.item) });
+    }
+  }
+  if (pedestal) pickables.push({ id: pedestal.id, kind: 'pedestal', space: pedestal.space, x: pedestal.x, z: pedestal.z, a: pedestal.a, y: pedestal.base + pedestal.h, ref: true, label: '응원봉' });
+  if (screen) for (const t of screen.tiles) pickables.push({ id: `aw-${t.video.id}`, kind: 'screen', space: screen.slot.space, x: t.x, z: t.z, a: t.a, y: t.y, w: t.w, h: t.h, ref: true, label: '안원잘부', video: t.video });
+
+  return { clusters, lightboxes, eralines, plinths, cellwall, plaque, pedestal, screen, signs, pickables };
+}
+
+// '보기' 카드 글: { tag, title, sub, lines[], image?, credit?, video?, color? } — 금지어가 든 줄은 뺌
+export function makeCard(p, D, opt = {}) {
+  const era = D.ERAS.find((e) => e.id === p.era) || null;
+  const color = era ? era.color : undefined;
+  const photoBits = (ph) => (ph ? { image: ph.big || ph.file, credit: ph.credit || '' } : {});
+  const photoCard = (ph) => {
+    const ev = captionEvent(ph.caption);
+    return { tag: era ? era.title : '', title: ev && ev !== '올린 날' ? ev : '', sub: ph.caption || fmtDate(ph.date), lines: ph.names && ph.names.length ? [ph.names.join(' · ')] : [], ...photoBits(ph), color };
+  };
+  const itemLine = (it) => (it.type === 'award' ? `${fmtDate(it.date)} · ${it.event} · ${it.name}` : `${fmtDate(it.date)} · ${it.show} 1위 · ${it.song}`);
+  let c;
+  if (p.kind === 'photo') c = photoCard(p.photo);
+  else if (p.kind === 'lightbox') {
+    if (p.day) c = { tag: era ? era.title : '', title: p.day.title, sub: `${fmtDate(p.day.date)} · ${fmtN(p.day.day)}일째`, lines: [p.day.line], ...photoBits(p.photo), color };
+    else if (p.award) c = { tag: '시상식', title: p.award.event, sub: fmtDate(p.award.date), lines: p.award.names.slice(), ...photoBits(p.photo) };
+    else if (p.win) c = { tag: '음악방송 1위', title: `${p.win.show} 1위`, sub: `${fmtDate(p.win.date)} · ${p.win.song}`, lines: [p.win.note], ...photoBits(p.photo) };
+    else c = photoCard(p.photo);
+  } else if (p.kind === 'plinth' && era) c = { tag: era.title, title: scentName(era.scent), sub: `${fmtDate(era.start)}부터`, lines: [era.line], color };
+  else if (p.kind === 'eraline' && era) {
+    const days = D.DAYS.filter((d) => eraOfDate(D.ERAS, d.date) === era.id).map((d) => `${fmtDate(d.date)} · ${d.title}`);
+    c = { tag: scentName(era.scent), title: era.title, sub: `${fmtDate(era.start)} · ${fmtN(era.day)}일째`, lines: [era.line, ...days], color };
+  } else if (p.kind === 'cell') {
+    const [it, ...rest] = p.items || [];
+    if (!it) c = { title: '', lines: [] };
+    else if (it.type === 'award') c = { tag: '시상식', title: it.name, sub: `${it.event} · ${fmtDate(it.date)}`, lines: rest.map(itemLine) };
+    else c = { tag: '음악방송 1위', title: `${it.show} 1위`, sub: `${fmtDate(it.date)} · ${it.song}`, lines: [it.note, ...rest.map(itemLine)] };
+  } else if (p.kind === 'pedestal') {
+    const d = D.DAYS.find((x) => x.day === 1000) || null;
+    const n = Number(opt.stars) || 0;
+    c = { tag: '1000일 방', title: d ? d.title : '데뷔 1000일', sub: d ? fmtDate(d.date) : '', lines: [d ? d.line : '', n > 0 ? `천장의 작은 빛은 다녀간 리마인이에요 · ${fmtN(n)}명` : ''] };
+  } else if (p.kind === 'screen') {
+    const v = p.video;
+    const at = D.AW && D.AW.fetched ? ` · ${D.AW.fetched} 기준` : '';
+    c = { tag: (D.AW && D.AW.channel && D.AW.channel.short) || '안원잘부', title: v.title, sub: `${v.date} · 조회수 ${fmtViews(v.views)}회${at}`, lines: [], image: v.thumb, credit: '안원잘부 영상 화면', video: v.id };
+  } else c = { title: p.label || '', lines: [] };
+  // 다듬기: 빈 줄 · 금지어 줄 빼기
+  const ok = (s) => typeof s === 'string' && s.trim() && !BANNED.test(s);
+  const out = { tag: ok(c.tag) ? c.tag : '', title: ok(c.title) ? c.title : '', sub: ok(c.sub) ? c.sub : '', lines: (c.lines || []).filter(ok) };
+  for (const k of ['image', 'credit', 'video', 'color']) if (c[k]) out[k] = c[k];
+  return out;
+}
+
+// 별 자리: 돔(반타원) 안쪽. 앞 번호부터 차례로 '가장 덜 붐비는 곳'을 골라(후보 여덟 중) — 몇 개만 있어도 고르게,
+// 많아도 무늬 없이 자연스럽게. 같은 번호는 늘 같은 자리(정해진 난수)
+const hash01 = (n) => {
+  let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+const STAR_C0 = Math.cos((5 * Math.PI) / 180);
+const STAR_C1 = Math.cos((76 * Math.PI) / 180);
+function domePoint(u, v, dome) {
+  const ct = STAR_C0 - (STAR_C0 - STAR_C1) * v;
+  const s = Math.sqrt(Math.max(0, 1 - ct * ct));
+  const ph = u * Math.PI * 2;
+  const f = 0.955;
+  return { x: dome.x + dome.r * f * s * Math.sin(ph), y: dome.y0 + (dome.top - dome.y0) * f * ct, z: dome.z + dome.r * f * s * Math.cos(ph) };
+}
+const starCaches = new WeakMap();
+export function starPos(i, dome = DOME) {
+  const n = ((i % STAR_CAP) + STAR_CAP) % STAR_CAP;
+  if (!starCaches.has(dome)) starCaches.set(dome, []);
+  const cache = starCaches.get(dome);
+  while (cache.length <= n) {
+    const m = cache.length;
+    let best = null;
+    let bd = -1;
+    for (let k = 0; k < 8; k++) {
+      const p = domePoint(hash01(m * 16 + k * 2 + 1), hash01(m * 16 + k * 2 + 2), dome);
+      let d = Infinity;
+      for (let q = 0; q < cache.length; q++) {
+        const c = cache[q];
+        const dd = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
+        if (dd < d) {
+          d = dd;
+          if (d <= bd) break;
+        }
+      }
+      if (d > bd) {
+        bd = d;
+        best = p;
+      }
+    }
+    cache.push(best);
+  }
+  return cache[n];
+}
+export const visibleStars = (n, cap = STAR_CAP) => Math.max(0, Math.min(cap, Math.floor(Number(n) || 0)));
+
+// ───────────────────────────── 그리기(three.js) ─────────────────────────────
+const NEIGHBORS = { garden: ['story', 'wall', 'room1000', 'lounge'], story: ['wall', 'garden'], wall: ['story', 'garden'], room1000: ['garden'], lounge: ['garden'] };
+const SERIF = '"Gowun Batang", serif';
+const SANS = '"Walk Sans", system-ui, sans-serif';
+
+export async function buildExhibits(root, { renderer, camera } = {}) {
+  const THREE = await import('three');
+  const [data, SC, AV] = await Promise.all([loadData(), import('./scene.js').catch(() => null), import('./avatar.js').catch(() => null)]);
+  const lay = layoutExhibits(data);
+  const dome = (SC && SC.DOME) || DOME;
+  const MOBILE = typeof matchMedia === 'function' && (matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700);
+  const ANISO = renderer ? Math.min(MOBILE ? 4 : 8, renderer.capabilities.getMaxAnisotropy()) : 4;
+  const PR = renderer ? renderer.getPixelRatio() : 1;
+  const SRGB = THREE.SRGBColorSpace;
+  const C = (hex) => new THREE.Color(hex);
+
+  const groups = {};
+  for (const s of SPACES) {
+    const g = new THREE.Group();
+    g.name = `exhibits:${s.id}`;
+    groups[s.id] = g;
+    root.add(g);
+  }
+  const owned = new Set(); // 지울 것(모양 · 재질 · 그림)
+  const own = (x) => (x && owned.add(x), x);
+  const addTo = (space, mesh) => {
+    groups[space].add(mesh);
+    own(mesh.geometry);
+    own(mesh.material);
+    return mesh;
+  };
+
+  // 공간 밝기(scene.photoGain) — 재질 색에 곱함. 1초마다 다시 읽음
+  const gainOf = (id) => {
+    try {
+      const g = SC && SC.photoGain ? SC.photoGain(id) : 1;
+      if (Number.isFinite(g)) return g;
+      if (g && Number.isFinite(g.r)) return (g.r + g.g + g.b) / 3;
+    } catch {
+      /* scene.js 가 아직 없음 */
+    }
+    return 1;
+  };
+  const tinted = []; // { mat, space, base: Color, k }
+  const tint = (mat, space, base = '#ffffff', k = 1) => {
+    tinted.push({ mat, space, base: C(base), k });
+    mat.color.copy(C(base)).multiplyScalar(gainOf(space) * k);
+    return mat;
+  };
+  const retint = () => {
+    for (const t of tinted) t.mat.color.copy(t.base).multiplyScalar(gainOf(t.space) * t.k * (t.fade ?? 1));
+  };
+
+  // ── 모양 도구 ──
+  const fx = (a) => Math.sin(a);
+  const fz = (a) => Math.cos(a);
+  const rx = (a) => Math.cos(a);
+  const rz = (a) => -Math.sin(a);
+  // 벽 자리 o 기준(u 오른쪽 · y 위 · n 앞) → 세계 좌표
+  const at = (o, u, y, n) => [o.x + rx(o.a) * u + fx(o.a) * n, y, o.z + rz(o.a) * u + fz(o.a) * n];
+
+  class Geo {
+    constructor(alpha = false) {
+      this.alpha = alpha;
+      this.p = [];
+      this.uv = [];
+      this.c = [];
+    }
+    // 네 꼭짓점(앞에서 봐서 왼아래 · 오른아래 · 오른위 · 왼위), uv=[u0,v0,u1,v1], col = 색 하나 또는 꼭짓점마다
+    quad(v0, v1, v2, v3, uv = [0, 0, 1, 1], col = [1, 1, 1, 1]) {
+      const cs = Array.isArray(col[0]) ? col : [col, col, col, col];
+      const uvs = [
+        [uv[0], uv[1]],
+        [uv[2], uv[1]],
+        [uv[2], uv[3]],
+        [uv[0], uv[3]],
+      ];
+      const vs = [v0, v1, v2, v3];
+      for (const i of [0, 1, 2, 0, 2, 3]) {
+        this.p.push(...vs[i]);
+        this.uv.push(...uvs[i]);
+        const cc = cs[i];
+        this.c.push(cc[0], cc[1], cc[2]);
+        if (this.alpha) this.c.push(cc[3] ?? 1);
+      }
+    }
+    // 벽에 붙은 판(가운데 u, y · 크기 w, h · 앞으로 n)
+    wallQuad(o, u, y, w, h, n, uv, col) {
+      this.quad(at(o, u - w / 2, y - h / 2, n), at(o, u + w / 2, y - h / 2, n), at(o, u + w / 2, y + h / 2, n), at(o, u - w / 2, y + h / 2, n), uv, col);
+    }
+    // 벽에 붙은 상자(뒤는 안 그림). faces: { front, top, bottom, left, right } 색
+    wallBox(o, u0, u1, y0, y1, n0, n1, f) {
+      const P = (u, y, n) => at(o, u, y, n);
+      this.quad(P(u0, y0, n1), P(u1, y0, n1), P(u1, y1, n1), P(u0, y1, n1), undefined, f.front);
+      this.quad(P(u0, y1, n1), P(u1, y1, n1), P(u1, y1, n0), P(u0, y1, n0), undefined, f.top);
+      this.quad(P(u0, y0, n0), P(u1, y0, n0), P(u1, y0, n1), P(u0, y0, n1), undefined, f.bottom);
+      this.quad(P(u1, y0, n1), P(u1, y0, n0), P(u1, y1, n0), P(u1, y1, n1), undefined, f.right);
+      this.quad(P(u0, y0, n0), P(u0, y0, n1), P(u0, y1, n1), P(u0, y1, n0), undefined, f.left);
+    }
+    get empty() {
+      return this.p.length === 0;
+    }
+    build() {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(this.p, 3));
+      g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(this.c, this.alpha ? 4 : 3));
+      g.computeBoundingSphere();
+      return g;
+    }
+  }
+  const lin = (hex, k = 1) => {
+    const c = C(hex).multiplyScalar(k);
+    return [c.r, c.g, c.b, 1];
+  };
+  const faces = (front, side, top = side, bottom = side) => ({ front, top, bottom, left: side, right: side });
+  const mulCol = (c, k) => [c[0] * k, c[1] * k, c[2] * k, c[3] ?? 1];
+
+  // ── 그림 도구 ──
+  const canvas = (w, h) => {
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w));
+    c.height = Math.max(1, Math.round(h));
+    return c;
+  };
+  const texOf = (c, { mip = true, srgb = true } = {}) => {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = SRGB;
+    t.anisotropy = ANISO;
+    t.generateMipmaps = mip;
+    t.minFilter = mip ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    return own(t);
+  };
+  const loadImage = (src) =>
+    new Promise((res) => {
+      const im = new Image();
+      im.decoding = 'async';
+      im.onload = () => res(im);
+      im.onerror = () => res(null);
+      im.src = src;
+    });
+  // 글꼴(늦으면 기본 글꼴로 먼저 그리고, 오면 다시 그림)
+  let fontsOk = false;
+  const fontJob = (async () => {
+    if (typeof document === 'undefined' || !document.fonts) return;
+    const want = Promise.all([document.fonts.load(`700 64px ${SERIF}`), document.fonts.load(`400 64px ${SERIF}`), document.fonts.load(`500 40px ${SANS}`), document.fonts.load(`600 40px ${SANS}`)]);
+    await Promise.race([want.then(() => (fontsOk = true)), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
+    return want.then(() => (fontsOk = true)).catch(() => {});
+  })();
+  const fit = (g, text, weight, size, family, maxW, min = 8) => {
+    let s = size;
+    g.font = `${weight} ${s}px ${family}`;
+    while (g.measureText(text).width > maxW && s > min) {
+      s -= Math.max(1, s * 0.04);
+      g.font = `${weight} ${s}px ${family}`;
+    }
+    return s;
+  };
+  const wrap = (g, text, maxW) => {
+    const out = [];
+    let line = '';
+    for (const w of String(text).split(' ')) {
+      const t = line ? `${line} ${w}` : w;
+      if (g.measureText(t).width > maxW && line) {
+        out.push(line);
+        line = w;
+      } else line = t;
+    }
+    if (line) out.push(line);
+    return out;
+  };
+  // 글 아틀라스(흰 글씨 · 검은 바탕 → alphaMap, 색은 재질이 정함). items: [{ w, h, draw(g, x, y, w, h) }]
+  function textAtlas(items, maxW = 2048) {
+    let x = 0;
+    let y = 0;
+    let rowH = 0;
+    let W = 0;
+    const pos = items.map((it) => {
+      if (x + it.w > maxW && x > 0) {
+        y += rowH + 2;
+        x = 0;
+        rowH = 0;
+      }
+      const p = { x, y };
+      x += it.w + 2;
+      rowH = Math.max(rowH, it.h);
+      W = Math.max(W, x);
+      return p;
+    });
+    const H = y + rowH;
+    const c = canvas(W, H);
+    const draw = () => {
+      const g = c.getContext('2d');
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, c.width, c.height);
+      items.forEach((it, i) => {
+        g.save();
+        g.beginPath();
+        g.rect(pos[i].x, pos[i].y, it.w, it.h);
+        g.clip();
+        g.fillStyle = '#fff';
+        g.textBaseline = 'alphabetic';
+        it.draw(g, pos[i].x, pos[i].y, it.w, it.h);
+        g.restore();
+      });
+    };
+    draw();
+    const tex = texOf(c, { srgb: false });
+    const uv = (i) => [(pos[i].x + 0.5) / c.width, 1 - (pos[i].y + items[i].h - 0.5) / c.height, (pos[i].x + items[i].w - 0.5) / c.width, 1 - (pos[i].y + 0.5) / c.height];
+    // 글꼴이 늦게 오면 다시 그림
+    if (!fontsOk)
+      fontJob.then(() => {
+        if (!fontsOk) return;
+        draw();
+        tex.needsUpdate = true;
+      });
+    return { tex, uv };
+  }
+  const textMat = (tex, space, color, k = 1, extra = {}) => tint(new THREE.MeshBasicMaterial({ alphaMap: tex, transparent: true, depthWrite: false, ...extra }), space, color, k);
+
+  // 부드러운 빛 판(빛 상자 · 칸): 가운데가 밝고 가장자리로 조금 어두워짐
+  const glowTex = (() => {
+    const S = 128;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const im = g.createImageData(S, S);
+    for (let j = 0; j < S; j++)
+      for (let i = 0; i < S; i++) {
+        const u = (i + 0.5) / S;
+        const v = (j + 0.5) / S;
+        const e = Math.min(u, 1 - u, v, 1 - v);
+        const edge = 0.86 + 0.14 * Math.min(1, e / 0.18) ** 0.6;
+        const r = Math.hypot(u - 0.5, (v - 0.45) * 1.1);
+        const k = edge * (1.0 - 0.06 * r) * (0.985 + 0.015 * (1 - v));
+        const b = Math.round(255 * Math.min(1, k));
+        const o = (j * S + i) * 4;
+        im.data[o] = b;
+        im.data[o + 1] = b;
+        im.data[o + 2] = b;
+        im.data[o + 3] = 255;
+      }
+    g.putImageData(im, 0, 0);
+    return texOf(c);
+  })();
+  const dotTex = (() => {
+    const S = 64;
+    const c = canvas(S, S);
+    const g = c.getContext('2d');
+    const grd = g.createRadialGradient(S / 2, S / 2, 0, S / 2, S / 2, S / 2);
+    grd.addColorStop(0, 'rgba(255,255,255,1)');
+    grd.addColorStop(0.35, 'rgba(255,255,255,0.5)');
+    grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, 0, S, S);
+    return texOf(c);
+  })();
+
+  // 금속 · 무광 모양 셰이더(트로피 · 병마개 · 응원봉 손잡이) — 빛 계산 없이 가짜 반사
+  const shadeMat = (metal, space) => {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uGain: { value: gainOf(space) }, uMetal: { value: metal } },
+      vertexColors: true,
+      vertexShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          vec4 p = vec4(position, 1.0); vec3 n = normal;
+          #ifdef USE_INSTANCING
+            p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+          #endif
+          vec4 w = modelMatrix * p;
+          vN = normalize(mat3(modelMatrix) * n);
+          vV = normalize(cameraPosition - w.xyz);
+          #ifdef USE_COLOR
+            vC = color;
+          #else
+            vC = vec3(1.0);
+          #endif
+          #ifdef USE_INSTANCING_COLOR
+            vC *= instanceColor;
+          #endif
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uGain; uniform float uMetal;
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          vec3 n = normalize(vN); vec3 v = normalize(vV);
+          if (!gl_FrontFacing) n = -n;
+          vec3 L = normalize(vec3(0.25, 1.0, 0.45));
+          float ndl = max(dot(n, L), 0.0);
+          vec3 r = reflect(-v, n);
+          float env = smoothstep(-0.35, 0.9, r.y);
+          float spec = pow(max(dot(r, L), 0.0), 28.0);
+          float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0);
+          vec3 matte = vC * (0.42 + 0.5 * ndl + 0.18 * rim);
+          vec3 metal = vC * (0.22 + 0.95 * env) + vec3(1.0, 0.96, 0.88) * spec * 0.9 + vC * rim * 0.35;
+          gl_FragColor = vec4(mix(matte, metal, uMetal) * uGain, 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    shaders.push({ mat: m, space });
+    return m;
+  };
+  // 가짜 유리: 가장자리 밝게 · 비침 · 세로 반짝임(색은 instanceColor / color)
+  const glassMat = (space, opacity = 1, emit = 0) => {
+    const m = new THREE.ShaderMaterial({
+      uniforms: { uGain: { value: gainOf(space) }, uOpacity: { value: opacity }, uEmit: { value: emit } },
+      vertexColors: true,
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      vertexShader: /* glsl */ `
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          vec4 p = vec4(position, 1.0); vec3 n = normal;
+          #ifdef USE_INSTANCING
+            p = instanceMatrix * p; n = mat3(instanceMatrix) * n;
+          #endif
+          vec4 w = modelMatrix * p;
+          vN = normalize(mat3(modelMatrix) * n);
+          vV = normalize(cameraPosition - w.xyz);
+          vC = vec3(1.0);
+          #ifdef USE_COLOR
+            vC = color;
+          #endif
+          #ifdef USE_INSTANCING_COLOR
+            vC *= instanceColor;
+          #endif
+          gl_Position = projectionMatrix * viewMatrix * w;
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uGain; uniform float uOpacity; uniform float uEmit;
+        varying vec3 vN; varying vec3 vV; varying vec3 vC;
+        void main() {
+          vec3 n = normalize(vN); vec3 v = normalize(vV);
+          if (!gl_FrontFacing) n = -n;
+          float ndv = abs(dot(n, v));
+          float f = pow(1.0 - ndv, 2.0);
+          vec3 r = reflect(-v, n);
+          float spec = pow(max(dot(r, normalize(vec3(0.3, 1.0, 0.5))), 0.0), 70.0);
+          vec2 hz = normalize(n.xz + 1e-4);
+          float band = smoothstep(0.9, 0.995, dot(hz, normalize(vec2(-0.55, 0.83))));
+          vec3 col = mix(vC, vec3(1.0), 0.25 + 0.6 * f) + spec * 1.4 + band * 0.35;
+          float a = clamp(0.08 + 0.62 * f + spec + band * 0.22 + uEmit * (0.35 + 0.4 * ndv), 0.0, 0.95) * uOpacity;
+          if (!gl_FrontFacing) a *= 0.45;
+          gl_FragColor = vec4(col * uGain + vC * uEmit * (0.6 + 0.6 * ndv), a);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+    });
+    shaders.push({ mat: m, space });
+    return m;
+  };
+  const shaders = [];
+
+  // ── 일거리(사진 받기): 공간마다, 가까운 것부터 ──
+  const jobs = []; // { space, x, z, run, state }
+  let running = 0;
+  const MAX_RUN = MOBILE ? 2 : 4;
+  let me = { x: 0, z: 8, space: 'garden' };
+  const wanted = new Set();
+  const spaceDone = new Map(); // space → Promise
+  const addJob = (space, x, z, run) => jobs.push({ space, x, z, run, state: 0 });
+  function pump() {
+    while (running < MAX_RUN) {
+      let best = null;
+      let bs = Infinity;
+      for (const j of jobs) {
+        if (j.state || !wanted.has(j.space)) continue;
+        const s = (j.space === me.space ? 0 : 1000) + Math.hypot(j.x - me.x, j.z - me.z);
+        if (s < bs) {
+          bs = s;
+          best = j;
+        }
+      }
+      if (!best) return;
+      best.state = 1;
+      running++;
+      Promise.resolve()
+        .then(best.run)
+        .catch((e) => console.warn('[exhibits] 사진 받기 실패', e))
+        .finally(() => {
+          best.state = 2;
+          running--;
+          if (!disposed) pump();
+        });
+    }
+  }
+  function prefetch(space) {
+    if (!groups[space]) return Promise.resolve();
+    wanted.add(space);
+    pump();
+    if (!spaceDone.has(space)) {
+      spaceDone.set(
+        space,
+        new Promise((res) => {
+          const tick = () => {
+            if (disposed || jobs.every((j) => j.space !== space || j.state === 2)) res();
+            else setTimeout(tick, 120);
+          };
+          tick();
+        }),
+      );
+    }
+    return spaceDone.get(space);
+  }
+  const fades = []; // { t: { mat, ... }, v } — 사진이 오면 어둠에서 서서히
+
+  // ════════════════ 1000일의 이야기 ════════════════
+  // 사진 묶음: 얇은 어두운 액자(2cm, 매트 없음) + 벽에 은은한 그림자 + 레일 조명 밝기(가운데 밝게)
+  const story = groups.story;
+  const rail = (s, u, y) => {
+    const n = Math.max(2, Math.round(s.len / 2.4));
+    let m = 0;
+    for (let i = 0; i < n; i++) m = Math.max(m, Math.exp(-(((u - (i + 0.5 - n / 2) * (s.len / n)) / 1.3) ** 2)));
+    const v = Math.min(1, Math.max(0, (y - s.y0) / (s.y1 - s.y0)));
+    return (0.8 + 0.2 * m) * (0.88 + 0.12 * v);
+  };
+  const FT = 0.02; // 액자 폭
+  const WALL_N = -0.02; // 벽 면(자리 판은 벽 면보다 2cm 앞)
+  const FRONT_N = 0.014; // 액자 앞면
+  {
+    const frames = new Geo();
+    const shadow = new Geo(true);
+    for (const c of lay.clusters) {
+      const s = c.slot;
+      for (const q of c.placed) {
+        const u = (q.x - s.x) * rx(s.a) + (q.z - s.z) * rz(s.a);
+        const k = rail(s, u, q.y);
+        const w2 = q.w / 2 + FT;
+        const h2 = q.h / 2 + FT;
+        const col = faces(lin('#1c1b1a', k), lin('#2a2826', k), lin('#6b645b', k), lin('#0d0c0c', k));
+        frames.wallBox(s, u - w2, u + w2, q.y + h2 - FT, q.y + h2, WALL_N, FRONT_N, col); // 위
+        frames.wallBox(s, u - w2, u + w2, q.y - h2, q.y - h2 + FT, WALL_N, FRONT_N, col); // 아래
+        frames.wallBox(s, u - w2, u - w2 + FT, q.y - h2 + FT, q.y + h2 - FT, WALL_N, FRONT_N, col); // 왼
+        frames.wallBox(s, u + w2 - FT, u + w2, q.y - h2 + FT, q.y + h2 - FT, WALL_N, FRONT_N, col); // 오른
+        // 그림자: 액자보다 조금 아래, 가장자리로 사라짐
+        const sy = q.y - 0.035;
+        const i0 = [u - w2 + 0.01, sy - h2 + 0.01, u + w2 - 0.01, sy + h2 - 0.01];
+        const o0 = [u - w2 - 0.06, sy - h2 - 0.085, u + w2 + 0.06, sy + h2 + 0.035];
+        const n = WALL_N + 0.006;
+        const I = (x, y) => at(s, x, y, n);
+        const dark = [0, 0, 0, 0.5];
+        const none = [0, 0, 0, 0];
+        shadow.quad(I(i0[0], i0[1]), I(i0[2], i0[1]), I(i0[2], i0[3]), I(i0[0], i0[3]), undefined, dark);
+        shadow.quad(I(o0[0], o0[1]), I(o0[2], o0[1]), I(i0[2], i0[1]), I(i0[0], i0[1]), undefined, [none, none, dark, dark]); // 아래
+        shadow.quad(I(i0[0], i0[3]), I(i0[2], i0[3]), I(o0[2], o0[3]), I(o0[0], o0[3]), undefined, [dark, dark, none, none]); // 위
+        shadow.quad(I(o0[0], o0[1]), I(i0[0], i0[1]), I(i0[0], i0[3]), I(o0[0], o0[3]), undefined, [none, dark, dark, none]); // 왼
+        shadow.quad(I(i0[2], i0[1]), I(o0[2], o0[1]), I(o0[2], o0[3]), I(i0[2], i0[3]), undefined, [dark, none, none, dark]); // 오른
+      }
+    }
+    if (!frames.empty) addTo('story', new THREE.Mesh(frames.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'story')));
+    if (!shadow.empty) {
+      const m = addTo('story', new THREE.Mesh(shadow.build(), new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false })));
+      m.renderOrder = 1;
+    }
+    // 사진: 묶음마다 한 장의 그림(아틀라스) — 오기 전엔 어두운 판
+    for (const c of lay.clusters) {
+      if (!c.placed.length) continue;
+      const s = c.slot;
+      const L = s.len;
+      const Y = s.y1 - s.y0;
+      const pxm = Math.min(MOBILE ? 210 : 290, 2048 / L, 1024 / Y);
+      const W = Math.ceil(L * pxm);
+      const H = Math.ceil(Y * pxm);
+      const geo = new Geo();
+      const rects = c.placed.map((q) => {
+        const u = (q.x - s.x) * rx(s.a) + (q.z - s.z) * rz(s.a);
+        const px = (u - q.w / 2 + L / 2) * pxm;
+        const py = (s.y1 - (q.y + q.h / 2)) * pxm;
+        const pw = q.w * pxm;
+        const ph = q.h * pxm;
+        const uv = [(px + 1) / W, 1 - (py + ph - 1) / H, (px + pw - 1) / W, 1 - (py + 1) / H];
+        const K = (du, dy) => {
+          const k = rail(s, u + du, q.y + dy);
+          return [k, k, k, 1];
+        };
+        geo.quad(at(s, u - q.w / 2, q.y - q.h / 2, FRONT_N - 0.003), at(s, u + q.w / 2, q.y - q.h / 2, FRONT_N - 0.003), at(s, u + q.w / 2, q.y + q.h / 2, FRONT_N - 0.003), at(s, u - q.w / 2, q.y + q.h / 2, FRONT_N - 0.003), uv, [K(-q.w / 2, -q.h / 2), K(q.w / 2, -q.h / 2), K(q.w / 2, q.h / 2), K(-q.w / 2, q.h / 2)]);
+        return { px, py, pw, ph, src: q.photo.file };
+      });
+      const mat = tint(new THREE.MeshBasicMaterial({ vertexColors: true, color: 0x222222 }), 'story', '#ffffff', 1);
+      const tt = tinted[tinted.length - 1];
+      tt.fade = 0.12;
+      const mesh = addTo('story', new THREE.Mesh(geo.build(), mat));
+      mesh.name = `cluster:${c.era}`;
+      addJob('story', s.x, s.z, async () => {
+        const cv = canvas(W, H);
+        const g = cv.getContext('2d');
+        g.fillStyle = '#161515';
+        g.fillRect(0, 0, W, H);
+        g.imageSmoothingQuality = 'high';
+        await Promise.all(
+          rects.map(async (r) => {
+            const im = await loadImage(r.src);
+            if (im) g.drawImage(im, r.px, r.py, r.pw, r.ph);
+          }),
+        );
+        if (disposed) return;
+        mat.map = texOf(cv);
+        mat.needsUpdate = true;
+        fades.push({ t: tt, v: 0.12 });
+      });
+    }
+  }
+
+  // 빛 상자: 얇은 검은 틀 + 빛나는 면 + 그 위 사진 + 아래 아주 작은 날짜 · 제목
+  const LB_D = 0.13; // 상자 깊이(벽 면부터)
+  const lbCaption = []; // { b, u, y, w, h, title, date, big }
+  {
+    const LIGHT = { story: '#fff7ec', wall: '#f1f4ff' };
+    for (const space of ['story', 'wall']) {
+      const list = lay.lightboxes.filter((b) => b.space === space);
+      if (!list.length) continue;
+      const box = new Geo();
+      const face = new Geo();
+      for (const b of list) {
+        const s = b.slot;
+        const t = 0.035;
+        const w2 = s.w / 2;
+        const h2 = s.h / 2;
+        const n0 = WALL_N;
+        const n1 = WALL_N + LB_D;
+        const outer = lin('#0e0e10');
+        const inner = lin(space === 'story' ? '#d6cfc4' : '#cdd3e2');
+        // 틀 넷: 안쪽 면은 빛을 받아 밝게
+        box.wallBox(s, -w2, w2, s.y + h2 - t, s.y + h2, n0, n1, { front: outer, top: outer, bottom: inner, left: outer, right: outer });
+        box.wallBox(s, -w2, w2, s.y - h2, s.y - h2 + t, n0, n1, { front: outer, top: inner, bottom: outer, left: outer, right: outer });
+        box.wallBox(s, -w2, -w2 + t, s.y - h2 + t, s.y + h2 - t, n0, n1, { front: outer, top: outer, bottom: outer, left: outer, right: inner });
+        box.wallBox(s, w2 - t, w2, s.y - h2 + t, s.y + h2 - t, n0, n1, { front: outer, top: outer, bottom: outer, left: inner, right: outer });
+        face.wallQuad(s, 0, s.y, s.w - 2 * t, s.h - 2 * t, n0 + 0.03, [0, 0, 1, 1], [1, 1, 1, 1]);
+        // 사진 자리: 위쪽에, 옆 여백 12%
+        const fw = s.w - 2 * t;
+        const fh = s.h - 2 * t;
+        const m = fw * (b.photo && b.photo.w > b.photo.h ? 0.08 : 0.12); // 가로 사진은 조금 크게
+        b.face = { fw, fh, m, n: n0 + 0.032 };
+        if (b.photo) {
+          // 사진 + 아래 글을 한 덩어리로, 면 가운데보다 조금 위에(눈이 편한 자리)
+          const ar = b.photo.w / b.photo.h;
+          const maxW = fw - 2 * m;
+          const maxH = fh * 0.74;
+          const [pw, ph] = ar >= maxW / maxH ? [maxW, maxW / ar] : [maxH * ar, maxH];
+          const capH = 0.22;
+          const gap = 0.06;
+          const blockH = ph + gap + capH;
+          const top = Math.min(s.y + fh / 2 - m * 0.8, s.y + fh * 0.05 + blockH / 2);
+          b.pic = { u: 0, y: top - ph / 2, w: pw, h: ph };
+          lbCaption.push({ b, u: 0, y: top - ph - gap - capH / 2, w: fw - 2 * m, h: capH });
+        } else if (b.day) lbCaption.push({ b, u: 0, y: s.y, w: fw - 2 * m, h: 0.7, big: true });
+      }
+      addTo(space, new THREE.Mesh(box.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), space)));
+      addTo(space, new THREE.Mesh(face.build(), new THREE.MeshBasicMaterial({ map: glowTex, color: C(LIGHT[space]), toneMapped: false })));
+      // 사진(상자마다 한 장 — 가까이 갈 때 받음)
+      for (const b of list) {
+        if (!b.photo || !b.pic) continue;
+        const s = b.slot;
+        const geo = new THREE.PlaneGeometry(b.pic.w, b.pic.h);
+        const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0 });
+        const mesh = addTo(space, new THREE.Mesh(geo, mat));
+        const [x, y, z] = at(s, b.pic.u, b.pic.y, b.face.n);
+        mesh.position.set(x, y, z);
+        mesh.rotation.y = s.a;
+        mesh.visible = false;
+        mesh.name = `lightbox:${s.id}`;
+        const src = MOBILE ? b.photo.file : b.photo.big || b.photo.file;
+        addJob(space, s.x, s.z, async () => {
+          const im = await loadImage(src);
+          if (!im || disposed) return;
+          const cap = MOBILE ? 768 : 1600;
+          const k = Math.min(1, cap / Math.max(im.naturalWidth, im.naturalHeight));
+          let tex;
+          if (k < 1) {
+            const cv = canvas(im.naturalWidth * k, im.naturalHeight * k);
+            const g = cv.getContext('2d');
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(im, 0, 0, cv.width, cv.height);
+            tex = texOf(cv);
+          } else {
+            tex = own(new THREE.Texture(im));
+            tex.colorSpace = SRGB;
+            tex.anisotropy = ANISO;
+            tex.needsUpdate = true;
+          }
+          mat.map = tex;
+          mat.needsUpdate = true;
+          mesh.visible = true;
+          fades.push({ op: mat, v: 0 });
+        });
+      }
+    }
+  }
+
+  // 향수병 받침: 시대 향 색 유리병(가짜 유리) + 안의 색 액체(은은히 빛남) + 받침 위 색 빛 고임
+  const PLINTH_TOP = (lay.plinths[0] && lay.plinths[0].slot.h) || 1.0;
+  let liquidMat = null;
+  {
+    const K = 1.3;
+    const prof = [
+      [0, 0], [0.074, 0], [0.084, 0.008], [0.088, 0.03], [0.088, 0.15], [0.08, 0.172], [0.058, 0.19], [0.03, 0.2], [0.024, 0.205], [0.024, 0.232], [0.03, 0.236], [0.03, 0.244], [0, 0.244],
+    ].map(([r, y]) => new THREE.Vector2(r * K, y * K));
+    const shell = new THREE.LatheGeometry(prof, 8).toNonIndexed(); // 여덟 면 — 깎은 유리
+    shell.computeVertexNormals();
+    const stopProf = [[0, 0.244], [0.034, 0.246], [0.052, 0.27], [0.056, 0.3], [0.044, 0.33], [0.016, 0.345], [0, 0.346]].map(([r, y]) => new THREE.Vector2(r * K, y * K));
+    const stopper = new THREE.LatheGeometry(stopProf, 8).toNonIndexed();
+    stopper.computeVertexNormals();
+    const liq = new THREE.LatheGeometry([[0, 0.012], [0.074, 0.012], [0.077, 0.03], [0.077, 0.118], [0, 0.118]].map(([r, y]) => new THREE.Vector2(r * K, y * K)), 8);
+    const n = lay.plinths.length;
+    if (n) {
+      const glass = new THREE.InstancedMesh(own(shell), glassMat('story', 1), n);
+      const stop = new THREE.InstancedMesh(own(stopper), glassMat('story', 1), n);
+      liquidMat = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+      const liquid = new THREE.InstancedMesh(own(liq), liquidMat, n);
+      const pools = new Geo(true);
+      const m4 = new THREE.Matrix4();
+      lay.plinths.forEach((p, i) => {
+        const s = p.slot;
+        m4.makeRotationY(s.a + Math.PI / 8).setPosition(s.x, PLINTH_TOP, s.z);
+        glass.setMatrixAt(i, m4);
+        stop.setMatrixAt(i, m4);
+        liquid.setMatrixAt(i, m4);
+        const col = C(p.era.color);
+        glass.setColorAt(i, col.clone().lerp(C('#ffffff'), 0.55));
+        stop.setColorAt(i, col.clone().lerp(C('#ffffff'), 0.35));
+        liquid.setColorAt(i, col.clone().lerp(C('#ffffff'), 0.18).multiplyScalar(1.12));
+        // 받침 위 색 빛(병 아래로 번짐)
+        const r = 0.36;
+        const y = PLINTH_TOP + 0.003;
+        const cc = [col.r, col.g, col.b, 0.85];
+        pools.quad([s.x - r, y, s.z + r], [s.x + r, y, s.z + r], [s.x + r, y, s.z - r], [s.x - r, y, s.z - r], [0, 0, 1, 1], cc);
+      });
+      for (const m of [glass, stop, liquid]) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        m.computeBoundingSphere();
+        groups.story.add(m);
+        own(m.material);
+      }
+      liquid.renderOrder = 2;
+      glass.renderOrder = 4;
+      stop.renderOrder = 4;
+      const pm = addTo('story', new THREE.Mesh(pools.build(), new THREE.MeshBasicMaterial({ map: dotTex, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.55 })));
+      pm.renderOrder = 3;
+    }
+  }
+
+  // ════════════════ 빛의 벽(업적) ════════════════
+  const cw = lay.cellwall;
+  const CELL_D = 0.36; // 칸 깊이
+  if (cw) {
+    const s = cw.slot;
+    const frame = new Geo();
+    const glow = new Geo();
+    const totalW = s.cols * s.cell;
+    const g2 = s.gap / 2;
+    const front = lin('#2a2d36');
+    const lit = lin('#a9b0c2');
+    const litDim = lin('#7c8396');
+    for (let k = 0; k <= s.rows; k++) {
+      const y = s.y0 + s.cell * k;
+      frame.wallBox(s, -totalW / 2 - g2, totalW / 2 + g2, y - g2, y + g2, WALL_N, WALL_N + CELL_D, { front, top: lit, bottom: litDim, left: front, right: front });
+    }
+    for (let k = 0; k <= s.cols; k++) {
+      const u = -totalW / 2 + s.cell * k;
+      frame.wallBox(s, u - g2, u + g2, s.y0 + g2, s.y0 + s.rows * s.cell - g2, WALL_N, WALL_N + CELL_D, { front, top: front, bottom: front, left: lit, right: lit });
+    }
+    for (const c of cw.cells) {
+      const u = (c.x - s.x) * rx(s.a) + (c.z - s.z) * rz(s.a);
+      glow.wallQuad(s, u, c.y, c.size, c.size, WALL_N + 0.012, [0, 0, 1, 1], [1, 1, 1, 1]);
+    }
+    addTo('wall', new THREE.Mesh(frame.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
+    addTo('wall', new THREE.Mesh(glow.build(), new THREE.MeshBasicMaterial({ map: glowTex, color: C('#e8ecff'), toneMapped: false })));
+
+    // 상: 작은 금빛 트로피(검은 받침 + 대 + 잔) — 칸마다 같은 모양(한 번에 그림)
+    const awards = cw.cells.filter((c) => c.item && c.item.type === 'award');
+    if (awards.length) {
+      const base = new THREE.CylinderGeometry(0.075, 0.085, 0.07, 24).translate(0, 0.035, 0);
+      const cup = new THREE.LatheGeometry(
+        [[0.0, 0.07], [0.05, 0.07], [0.05, 0.085], [0.016, 0.1], [0.013, 0.2], [0.03, 0.225], [0.075, 0.27], [0.095, 0.33], [0.098, 0.39], [0.09, 0.39], [0.0, 0.3]].map(([x, y]) => new THREE.Vector2(x, y)),
+        24,
+      );
+      const paintGeo = (g, hex) => {
+        const gg = g.index ? g.toNonIndexed() : g;
+        const c = C(hex);
+        const arr = new Float32Array(gg.getAttribute('position').count * 3);
+        for (let i = 0; i < arr.length; i += 3) {
+          arr[i] = c.r;
+          arr[i + 1] = c.g;
+          arr[i + 2] = c.b;
+        }
+        gg.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+        gg.deleteAttribute('uv');
+        return gg;
+      };
+      const parts = [paintGeo(base, '#18181b'), paintGeo(cup, '#c9a35e')];
+      const merged = new THREE.BufferGeometry();
+      for (const name of ['position', 'normal', 'color']) {
+        const arrs = parts.map((p) => p.getAttribute(name).array);
+        const out = new Float32Array(arrs.reduce((n, a) => n + a.length, 0));
+        let o = 0;
+        for (const a of arrs) {
+          out.set(a, o);
+          o += a.length;
+        }
+        merged.setAttribute(name, new THREE.BufferAttribute(out, 3));
+      }
+      const tro = new THREE.InstancedMesh(own(merged), shadeMat(0.85, 'wall'), awards.length);
+      const m4 = new THREE.Matrix4();
+      const sc = new THREE.Matrix4();
+      awards.forEach((c, i) => {
+        const shelf = c.y - s.cell / 2 + g2;
+        const [x, y, z] = at(c, 0, shelf, WALL_N + CELL_D * 0.42);
+        m4.makeRotationY(c.a).setPosition(x, y, z);
+        sc.makeScale(1.25, 1.25, 1.25);
+        tro.setMatrixAt(i, m4.multiply(sc));
+      });
+      tro.instanceMatrix.needsUpdate = true;
+      tro.computeBoundingSphere();
+      groups.wall.add(tro);
+      own(tro.material);
+    }
+    // 1위: 작은 검은 판(글씨는 아래 글 아틀라스)
+    const wins = cw.cells.filter((c) => c.item && c.item.type === 'win');
+    if (wins.length) {
+      const plates = new Geo();
+      const pf = lin('#1b1d24');
+      const ps = lin('#2c2f39');
+      const pt = lin('#4a4e5c');
+      for (const c of wins) {
+        const shelf = c.y - s.cell / 2 + g2;
+        const pw = 0.5;
+        const ph = 0.62;
+        c.plate = { w: pw, h: ph, y: shelf + ph / 2, n: WALL_N + CELL_D * 0.42 + 0.025 };
+        plates.wallBox(c, -pw / 2, pw / 2, shelf, shelf + ph, WALL_N + CELL_D * 0.42 - 0.025, WALL_N + CELL_D * 0.42 + 0.025, { front: pf, top: pt, bottom: pf, left: ps, right: ps });
+      }
+      addTo('wall', new THREE.Mesh(plates.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
+    }
+    // 벽 앞 바닥 판(합계)
+    if (lay.plaque) {
+      const q = lay.plaque;
+      const pl = new Geo();
+      const o = { x: q.x, z: q.z, a: q.a };
+      const top = lin('#15161c');
+      const side = lin('#2a2c35');
+      // 바닥에 누운 판: 위 = 하늘, 글은 벽 쪽(사람이 벽을 보고 읽게)
+      const Y = 0.018;
+      const P = (u, n, y) => at(o, u, y, n);
+      const w2 = q.w / 2;
+      const h2 = q.h / 2;
+      pl.quad(P(-w2, h2, Y), P(w2, h2, Y), P(w2, -h2, Y), P(-w2, -h2, Y), undefined, top);
+      pl.quad(P(-w2, h2, 0), P(w2, h2, 0), P(w2, h2, Y), P(-w2, h2, Y), undefined, side);
+      addTo('wall', new THREE.Mesh(pl.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'wall')));
+    }
+  }
+
+  // ════════════════ 글씨(아틀라스) ════════════════
+  // 공간마다 따로 — 그 공간을 받을 때 그림. 크림색 · 진회색 등 색은 재질이
+  const TPX = MOBILE ? 300 : 380;
+  function buildStoryText() {
+    const items = [];
+    const parts = []; // { kind, i, ... }
+    for (const e of lay.eralines) {
+      const s = e.slot;
+      const W = s.w * TPX;
+      const H = s.h * TPX;
+      const era = e.era;
+      items.push({
+        w: W,
+        h: H,
+        draw: (g, x, y, w) => {
+          const m = TPX;
+          g.textAlign = 'left';
+          g.fillStyle = 'rgb(165,165,165)';
+          g.font = `500 ${0.056 * m}px ${SANS}`;
+          g.fillText(`${fmtDate(era.start)}  ·  ${fmtN(era.day)}일째`, x, y + 0.1 * m);
+          g.fillStyle = '#fff';
+          fit(g, era.title, 700, 0.25 * m, SERIF, w * 0.98);
+          g.fillText(era.title, x - 0.004 * m, y + 0.43 * m);
+          g.fillStyle = 'rgb(200,200,200)';
+          g.font = `600 ${0.058 * m}px ${SANS}`;
+          if ('letterSpacing' in g) g.letterSpacing = `${0.01 * m}px`;
+          g.fillText(scentName(era.scent), x, y + 0.56 * m);
+          if ('letterSpacing' in g) g.letterSpacing = '0px';
+          g.fillStyle = 'rgb(232,232,232)';
+          g.font = `400 ${0.066 * m}px ${SANS}`;
+          wrap(g, era.line || '', w * 0.96)
+            .slice(0, 4)
+            .forEach((ln, k) => g.fillText(ln, x, y + (0.77 + k * 0.105) * m));
+        },
+      });
+      parts.push({ kind: 'era', e });
+    }
+    for (const L of lbCaption.filter((q) => q.b.space === 'story')) {
+      items.push(captionItem(L));
+      parts.push({ kind: 'cap', L });
+    }
+    if (!items.length) return;
+    const A = textAtlas(items, 2048);
+    const cream = new Geo();
+    const ink = new Geo();
+    const rule = new Geo();
+    parts.forEach((p, i) => {
+      if (p.kind === 'era') {
+        const s = p.e.slot;
+        cream.wallQuad(s, 0, s.y, s.w, s.h, WALL_N + 0.004, A.uv(i), [1, 1, 1, 1]);
+        // 시대 향 색 짧은 줄(날짜와 이름 사이)
+        const col = C(p.e.era.color);
+        rule.wallQuad(s, -s.w / 2 + 0.11, s.y + s.h / 2 - 0.155, 0.22, 0.008, WALL_N + 0.005, undefined, [col.r, col.g, col.b, 1]);
+      } else {
+        const L = p.L;
+        ink.wallQuad(L.b.slot, L.u, L.y, L.w, L.h, L.b.face.n + 0.001, A.uv(i), [1, 1, 1, 1]);
+      }
+    });
+    if (!cream.empty) addTo('story', new THREE.Mesh(cream.build(), textMat(A.tex, 'story', '#efe5d2', 1.05))).renderOrder = 2;
+    if (!rule.empty) addTo('story', new THREE.Mesh(rule.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'story', '#ffffff', 1.1)));
+    if (!ink.empty) addTo('story', new THREE.Mesh(ink.build(), new THREE.MeshBasicMaterial({ alphaMap: A.tex, transparent: true, depthWrite: false, color: C('#4a453e'), toneMapped: false }))).renderOrder = 2;
+  }
+  // 빛 상자 아래 작은 글: 제목(고운바탕) + 날짜. 사진 없는 큰 날은 제목을 크게
+  function captionItem(L) {
+    const b = L.b;
+    const W = L.w * TPX * 1.3;
+    const H = L.h * TPX * 1.3;
+    const title = b.day ? b.day.title : b.award ? b.award.event : b.win ? `${b.win.show} 1위` : (() => {
+      const ev = captionEvent(b.photo && b.photo.caption);
+      return ev && ev !== '올린 날' ? ev : '';
+    })();
+    const date = b.day ? fmtDate(b.day.date) : b.photo ? fmtDate(b.photo.date) : '';
+    return {
+      w: W,
+      h: H,
+      draw: (g, x, y, w, h) => {
+        g.textAlign = 'center';
+        const m = TPX * 1.3;
+        if (L.big) {
+          g.font = `500 ${0.05 * m}px ${SANS}`;
+          g.fillText(date, x + w / 2, y + h * 0.3);
+          fit(g, title, 700, 0.14 * m, SERIF, w * 0.92);
+          g.fillText(title, x + w / 2, y + h * 0.62);
+          return;
+        }
+        if (title) {
+          fit(g, title, 700, 0.07 * m, SERIF, w * 0.94);
+          g.fillText(title, x + w / 2, y + 0.085 * m);
+          g.font = `500 ${0.042 * m}px ${SANS}`;
+          g.fillText(date, x + w / 2, y + 0.165 * m);
+        } else {
+          g.font = `500 ${0.046 * m}px ${SANS}`;
+          g.fillText(date, x + w / 2, y + 0.09 * m);
+        }
+      },
+    };
+  }
+  function buildWallText() {
+    const items = [];
+    const parts = [];
+    if (cw) {
+      const s = cw.slot;
+      for (const c of cw.cells) {
+        if (!c.item) continue;
+        if (c.item.type === 'award') {
+          const W = (s.cell - 0.12) * TPX * 1.6;
+          const H = 0.07 * TPX * 1.6;
+          const text = `${c.item.event} · ${c.item.date.slice(0, 4)}`;
+          items.push({
+            w: W,
+            h: H,
+            draw: (g, x, y, w, h) => {
+              g.textAlign = 'center';
+              fit(g, text, 500, h * 0.62, SANS, w * 0.96, 6);
+              g.fillText(text, x + w / 2, y + h * 0.74);
+            },
+          });
+          parts.push({ kind: 'award', c });
+        } else if (c.plate) {
+          const W = c.plate.w * TPX * 1.4;
+          const H = c.plate.h * TPX * 1.4;
+          const it = c.item;
+          items.push({
+            w: W,
+            h: H,
+            draw: (g, x, y, w, h) => {
+              g.textAlign = 'center';
+              g.font = `700 ${h * 0.27}px ${SERIF}`;
+              g.fillText('1위', x + w / 2, y + h * 0.43);
+              fit(g, it.show, 600, h * 0.085, SANS, w * 0.86, 6);
+              g.fillText(it.show, x + w / 2, y + h * 0.66);
+              g.fillStyle = 'rgb(190,190,190)';
+              g.font = `500 ${h * 0.07}px ${SANS}`;
+              g.fillText(fmtDate(it.date), x + w / 2, y + h * 0.8);
+            },
+          });
+          parts.push({ kind: 'win', c });
+        }
+      }
+    }
+    if (lay.plaque) {
+      const q = lay.plaque;
+      items.push({
+        w: q.w * TPX,
+        h: q.h * TPX,
+        draw: (g, x, y, w, h) => {
+          g.textAlign = 'center';
+          fit(g, q.text, 500, h * 0.36, SANS, w * 0.9);
+          g.fillText(q.text, x + w / 2, y + h * 0.62);
+        },
+      });
+      parts.push({ kind: 'plaque' });
+    }
+    for (const L of lbCaption.filter((q) => q.b.space === 'wall')) {
+      items.push(captionItem(L));
+      parts.push({ kind: 'cap', L });
+    }
+    if (!items.length) return;
+    const A = textAtlas(items, 2048);
+    const light = new Geo();
+    const gold = new Geo();
+    const ink = new Geo();
+    parts.forEach((p, i) => {
+      if (p.kind === 'award') {
+        const c = p.c;
+        const shelfY = c.y - cw.slot.cell / 2;
+        light.wallQuad(c, 0, shelfY, cw.slot.cell - 0.12, 0.07, WALL_N + CELL_D + 0.002, A.uv(i), [1, 1, 1, 1]);
+      } else if (p.kind === 'win') {
+        const c = p.c;
+        gold.wallQuad(c, 0, c.plate.y, c.plate.w, c.plate.h, c.plate.n + 0.002, A.uv(i), [1, 1, 1, 1]);
+      } else if (p.kind === 'plaque') {
+        const q = lay.plaque;
+        const o = { x: q.x, z: q.z, a: q.a };
+        const Y = 0.02;
+        const w2 = q.w / 2;
+        const h2 = q.h / 2;
+        const [u0, v0, u1, v1] = A.uv(i);
+        // 벽을 보고 선 사람이 읽게: 글 위쪽 = 벽 쪽(앞 방향의 반대)
+        light.quad(at(o, -w2, Y, h2), at(o, w2, Y, h2), at(o, w2, Y, -h2), at(o, -w2, Y, -h2), [u0, v0, u1, v1], [1, 1, 1, 1]);
+      } else {
+        const L = p.L;
+        ink.wallQuad(L.b.slot, L.u, L.y, L.w, L.h, L.b.face.n + 0.001, A.uv(i), [1, 1, 1, 1]);
+      }
+    });
+    if (!light.empty) addTo('wall', new THREE.Mesh(light.build(), textMat(A.tex, 'wall', '#dfe3ee', 1))).renderOrder = 2;
+    if (!gold.empty) addTo('wall', new THREE.Mesh(gold.build(), textMat(A.tex, 'wall', '#e7d2a2', 1.05))).renderOrder = 2;
+    if (!ink.empty) addTo('wall', new THREE.Mesh(ink.build(), new THREE.MeshBasicMaterial({ alphaMap: A.tex, transparent: true, depthWrite: false, color: C('#414652'), toneMapped: false }))).renderOrder = 2;
+  }
+  // 정원 이름: 돌에 새긴 듯(어두운 글자 + 아래 가장자리 밝은 빛), 판 없음
+  function buildGardenText() {
+    if (!lay.signs.length) return;
+    const items = lay.signs.map((sg) => ({
+      w: sg.slot.w * TPX,
+      h: sg.slot.h * TPX,
+      draw: (g, x, y, w, h) => {
+        g.textAlign = 'center';
+        if ('letterSpacing' in g) g.letterSpacing = `${h * 0.06}px`;
+        fit(g, sg.text, 700, h * 0.46, SERIF, w * 0.94);
+        g.fillText(sg.text, x + w / 2, y + h * 0.66);
+        if ('letterSpacing' in g) g.letterSpacing = '0px';
+      },
+    }));
+    const A = textAtlas(items, 2048);
+    const main = new Geo();
+    const hi = new Geo();
+    lay.signs.forEach((sg, i) => {
+      const s = sg.slot;
+      main.wallQuad(s, 0, s.y, s.w, s.h, WALL_N + 0.003, A.uv(i), [1, 1, 1, 1]);
+      hi.wallQuad(s, 0.003, s.y - 0.004, s.w, s.h, WALL_N + 0.002, A.uv(i), [1, 1, 1, 1]);
+    });
+    addTo('garden', new THREE.Mesh(hi.build(), textMat(A.tex, 'garden', '#ffffff', 0.55))).renderOrder = 1;
+    addTo('garden', new THREE.Mesh(main.build(), textMat(A.tex, 'garden', '#7d746a', 1))).renderOrder = 2;
+  }
+  const textBuilt = new Set();
+  const textFor = { story: buildStoryText, wall: buildWallText, garden: buildGardenText };
+  for (const sp of Object.keys(textFor))
+    addJob(sp, 0, 0, async () => {
+      if (textBuilt.has(sp)) return;
+      textBuilt.add(sp);
+      await Promise.race([fontJob, new Promise((r) => setTimeout(r, 2500))]);
+      if (!disposed) textFor[sp]();
+    });
+
+  // ════════════════ 1000일 방 ════════════════
+  // 응원봉(공식 응원봉 V2 모양 — avatar.js 모양을 크게): 흰 손잡이 · 맑은 향수병 몸통 · 분홍 꽃 뚜껑, 숨쉬듯 빛남
+  const ped = lay.pedestal;
+  const stick = { core: null, halo: null, pool: null, glass: null };
+  if (ped && AV && AV.avatarParts) {
+    const parts = AV.avatarParts();
+    const box = new THREE.Box3().setFromBufferAttribute(parts.frame.getAttribute('position'));
+    box.union(new THREE.Box3().setFromBufferAttribute(parts.glass.getAttribute('position')));
+    const SCALE = 1.3 / Math.max(0.05, box.max.y - box.min.y); // 받침 위 1.3m(사람 키쯤 — 사유의 방 불상처럼)
+    const cx = (box.min.x + box.max.x) / 2;
+    const cz = (box.min.z + box.max.z) / 2;
+    const top = ped.base + ped.h;
+    const place = (g) => g.clone().translate(-cx, -box.min.y, -cz).scale(SCALE, SCALE, SCALE).translate(ped.x, top + 0.02, ped.z);
+    const frameG = place(parts.frame);
+    if (!frameG.getAttribute('normal')) frameG.computeVertexNormals();
+    const frame = addTo('room1000', new THREE.Mesh(frameG, shadeMat(0.15, 'room1000')));
+    frame.name = 'stick:frame';
+    // 병 속 빛: 또렷한 공 대신 은은한 분홍(더하기 섞기) — 병 전체가 물드는 느낌
+    const coreMat = new THREE.MeshBasicMaterial({ color: C('#ff8fb4'), toneMapped: false, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending });
+    const coreG = place(parts.core);
+    coreG.computeBoundingBox();
+    const cc = coreG.boundingBox.getCenter(new THREE.Vector3());
+    coreG.translate(-cc.x, -cc.y, -cc.z).scale(1.5, 1.35, 1.5).translate(cc.x, cc.y, cc.z);
+    stick.core = addTo('room1000', new THREE.Mesh(coreG, coreMat));
+    stick.core.renderOrder = 5;
+    const glassG = place(parts.glass);
+    if (!glassG.getAttribute('color')) {
+      const n = glassG.getAttribute('position').count;
+      const arr = new Float32Array(n * 3).fill(1);
+      const tc = C('#ffd9e5');
+      for (let i = 0; i < n; i++) {
+        arr[i * 3] = tc.r;
+        arr[i * 3 + 1] = tc.g;
+        arr[i * 3 + 2] = tc.b;
+      }
+      glassG.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+    }
+    stick.glass = addTo('room1000', new THREE.Mesh(glassG, glassMat('room1000', 1, 0.3)));
+    stick.glass.renderOrder = 4;
+    // 둘레 빛(카메라를 봄) · 받침 위 빛 고임
+    const lp = place(new THREE.BufferGeometry().setFromPoints([AV.LANTERN || new THREE.Vector3(0.3, 0.68, 0.1)]));
+    const c0 = lp.getAttribute('position');
+    const glowAt = new THREE.Vector3(c0.getX(0), c0.getY(0), c0.getZ(0));
+    lp.dispose();
+    stick.halo = new THREE.Sprite(own(new THREE.SpriteMaterial({ map: dotTex, color: C(AV.GLOW || '#ffb6cb'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.5, toneMapped: false })));
+    stick.halo.position.copy(glowAt);
+    stick.halo.scale.setScalar(2.4);
+    stick.halo.renderOrder = 5;
+    groups.room1000.add(stick.halo);
+    const pg = new THREE.PlaneGeometry(1.7, 1.7).rotateX(-Math.PI / 2).translate(ped.x, top + 0.004, ped.z);
+    stick.pool = addTo('room1000', new THREE.Mesh(pg, new THREE.MeshBasicMaterial({ map: dotTex, color: C('#ff9fbd'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.35, toneMapped: false })));
+    stick.pool.renderOrder = 3;
+  }
+
+  // 돔 천장 별 = 다녀간 리마인 수(보이는 수는 휴대폰 2천 · 컴퓨터 4천까지)
+  const CAP = MOBILE ? 2048 : STAR_CAP;
+  const starPosArr = new Float32Array(CAP * 3);
+  const starPh = new Float32Array(CAP);
+  let builtStars = 0;
+  let totalStars = 0;
+  const starGeo = new THREE.BufferGeometry();
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPosArr, 3));
+  starGeo.setAttribute('aPhase', new THREE.BufferAttribute(starPh, 1));
+  starGeo.setDrawRange(0, 0);
+  const starMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: { value: 0 }, uPR: { value: PR }, uTex: { value: dotTex }, uSize: { value: 0.11 } },
+    vertexShader: /* glsl */ `
+      attribute float aPhase; uniform float uTime; uniform float uPR; uniform float uSize; varying float vT;
+      void main(){
+        vT = 0.62 + 0.38 * sin(uTime * (0.35 + aPhase * 0.5) + aPhase * 40.0);
+        vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+        float k = 0.5 + 1.0 * fract(aPhase * 13.7) * fract(aPhase * 7.1);
+        gl_PointSize = max(1.4 * uPR, uSize * k * uPR * (300.0 / max(0.5, -mv.z)));
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D uTex; varying float vT;
+      void main(){
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float a = texture2D(uTex, gl_PointCoord).a * vT * 0.9 + smoothstep(0.32, 0.0, r) * 0.5 * vT;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(mix(vec3(1.0, 0.88, 0.7), vec3(1.0), smoothstep(0.4, 0.0, r)), a);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const stars = new THREE.Points(starGeo, starMat);
+  stars.frustumCulled = false;
+  stars.renderOrder = 6;
+  groups.room1000.add(stars);
+  own(starGeo);
+  own(starMat);
+  const hash = (n) => {
+    let h = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+    h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+    return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  };
+  function setStars(n) {
+    totalStars = Math.max(0, Math.floor(Number(n) || 0));
+    const want = visibleStars(totalStars, CAP);
+    for (; builtStars < want; builtStars++) {
+      const v = starPos(builtStars, dome);
+      starPosArr[builtStars * 3] = v.x;
+      starPosArr[builtStars * 3 + 1] = v.y;
+      starPosArr[builtStars * 3 + 2] = v.z;
+      starPh[builtStars] = hash(builtStars + 7);
+    }
+    starGeo.getAttribute('position').needsUpdate = true;
+    starGeo.getAttribute('aPhase').needsUpdate = true;
+    starGeo.setDrawRange(0, want);
+  }
+  // 내 별: 반짝 생겨났다가 조금 크게 남음
+  const mineMat = new THREE.SpriteMaterial({ map: dotTex, color: C('#fff1c8'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const mine = new THREE.Sprite(own(mineMat));
+  mine.visible = false;
+  mine.renderOrder = 7;
+  groups.room1000.add(mine);
+  let mineT = -1;
+  function myStar(n) {
+    const k = Number.isFinite(n) && n > 0 ? Math.floor(n) : totalStars + 1;
+    if (k > totalStars) setStars(k);
+    const v = starPos(k - 1, dome);
+    mine.position.set(v.x, v.y, v.z);
+    mine.visible = true;
+    mineT = 0;
+    return { x: v.x, y: v.y, z: v.z };
+  }
+
+  // ════════════════ 쉼터 화면 ════════════════
+  const scr = lay.screen;
+  if (scr && scr.slot) {
+    const s = scr.slot;
+    const bez = new Geo();
+    const edge = lin('#121214');
+    bez.wallBox(s, -s.w / 2 - 0.04, s.w / 2 + 0.04, s.y - s.h / 2 - 0.04, s.y + s.h / 2 + 0.04, WALL_N, WALL_N + 0.05, faces(edge, lin('#232327'), lin('#3a3a40'), edge));
+    bez.wallQuad(s, 0, s.y, s.w, s.h, WALL_N + 0.051, undefined, lin('#060607'));
+    addTo('lounge', new THREE.Mesh(bez.build(), tint(new THREE.MeshBasicMaterial({ vertexColors: true }), 'lounge')));
+    if (scr.tiles.length) {
+      const W = 2048;
+      const cols = Math.max(...scr.tiles.map((t) => t.col)) + 1;
+      const rows = Math.max(...scr.tiles.map((t) => t.row)) + 1;
+      const tw = Math.floor(W / cols);
+      const th = Math.round((tw * scr.tiles[0].h) / scr.tiles[0].w);
+      const H = th * rows;
+      const geo = new Geo();
+      scr.tiles.forEach((t) => {
+        const uv = [(t.col * tw + 1) / W, 1 - ((t.row + 1) * th - 1) / H, ((t.col + 1) * tw - 1) / W, 1 - (t.row * th + 1) / H];
+        geo.wallQuad(s, t.u, t.y, t.w, t.h, WALL_N + 0.053, uv, [1, 1, 1, 1]);
+      });
+      const mat = new THREE.MeshBasicMaterial({ color: 0x111111, toneMapped: false });
+      addTo('lounge', new THREE.Mesh(geo.build(), mat));
+      addJob('lounge', s.x, s.z, async () => {
+        const cv = canvas(W, H);
+        const g = cv.getContext('2d');
+        g.fillStyle = '#060607';
+        g.fillRect(0, 0, W, H);
+        await Promise.all(
+          scr.tiles.map(async (t) => {
+            const im = await loadImage(t.video.thumb);
+            const x = t.col * tw;
+            const y = t.row * th;
+            if (im) {
+              // 가운데를 채워 자름
+              const k = Math.max(tw / im.naturalWidth, th / im.naturalHeight);
+              const sw = tw / k;
+              const sh = th / k;
+              g.drawImage(im, (im.naturalWidth - sw) / 2, (im.naturalHeight - sh) / 2, sw, sh, x, y, tw, th);
+            }
+            // 작은 재생 표시(오른쪽 아래)
+            const r = th * 0.07;
+            const cx = x + tw - r * 1.9;
+            const cy = y + th - r * 1.9;
+            g.fillStyle = 'rgba(0,0,0,0.35)';
+            g.beginPath();
+            g.arc(cx, cy, r, 0, Math.PI * 2);
+            g.fill();
+            g.fillStyle = 'rgba(255,255,255,0.9)';
+            g.beginPath();
+            g.moveTo(cx - r * 0.32, cy - r * 0.5);
+            g.lineTo(cx + r * 0.52, cy);
+            g.lineTo(cx - r * 0.32, cy + r * 0.5);
+            g.closePath();
+            g.fill();
+          }),
+        );
+        if (disposed) return;
+        mat.map = texOf(cv);
+        mat.color.setScalar(0.9);
+        mat.needsUpdate = true;
+      });
+    }
+  }
+
+  // ════════════════ 매 프레임 ════════════════
+  let disposed = false;
+  let lastSpace = null;
+  let gainClock = 0;
+  function update(dt = 0.016, t = 0, who = null) {
+    if (disposed) return;
+    if (who && Number.isFinite(who.x)) {
+      me = { x: who.x, z: who.z, space: who.space || me.space };
+      if (me.space && me.space !== lastSpace) {
+        lastSpace = me.space;
+        prefetch(me.space);
+        for (const n of NEIGHBORS[me.space] || []) prefetch(n);
+      }
+    }
+    pump();
+    // 사진이 오면 서서히
+    for (let i = fades.length - 1; i >= 0; i--) {
+      const f = fades[i];
+      f.v = Math.min(1, f.v + dt * 1.6);
+      if (f.t) f.t.fade = f.v;
+      if (f.op) f.op.opacity = f.v;
+      if (f.v >= 1) {
+        if (f.op) f.op.transparent = false;
+        if (f.op) f.op.needsUpdate = true;
+        fades.splice(i, 1);
+      }
+    }
+    if (fades.length) retint();
+    gainClock += dt;
+    if (gainClock > 1) {
+      gainClock = 0;
+      retint();
+      for (const sh of shaders) sh.mat.uniforms.uGain.value = gainOf(sh.space);
+    }
+    starMat.uniforms.uTime.value = t;
+    // 응원봉: 5.5초에 한 번 숨쉬듯
+    const br = 0.5 + 0.5 * Math.sin((t * Math.PI * 2) / 5.5);
+    if (stick.core) stick.core.material.opacity = 0.32 + 0.3 * br;
+    if (stick.glass) stick.glass.material.uniforms.uEmit.value = 0.18 + 0.3 * br;
+    if (stick.halo) {
+      stick.halo.material.opacity = 0.3 + 0.32 * br;
+      stick.halo.scale.setScalar(2.2 + 0.35 * br);
+    }
+    if (stick.pool) stick.pool.material.opacity = 0.22 + 0.2 * br;
+    if (liquidMat) liquidMat.color.setScalar(0.94 + 0.06 * Math.sin(t * 0.8));
+    // 내 별
+    if (mineT >= 0) {
+      mineT += dt;
+      const flash = Math.exp(-mineT * 1.6);
+      mine.scale.setScalar(0.55 + 2.4 * flash + 0.08 * Math.sin(t * 3));
+      mineMat.opacity = 0.75 + 0.25 * flash;
+    }
+  }
+
+  function cardFor(p) {
+    return makeCard(p, data, { stars: totalStars });
+  }
+
+  function dispose() {
+    disposed = true;
+    jobs.length = 0;
+    for (const g of Object.values(groups)) {
+      g.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
+      });
+      root.remove(g);
+    }
+    for (const x of owned) if (x && typeof x.dispose === 'function') x.dispose();
+    owned.clear();
+  }
+
+  // 처음엔 정원(시작 자리)과 그 이웃의 글씨 · 사진부터
+  retint();
+  return {
+    pickables: lay.pickables,
+    update,
+    prefetch,
+    setStars,
+    myStar,
+    cardFor,
+    dispose,
+    // 시험 · 미리보기용
+    data,
+    layout: lay,
+    groups,
+    stars: () => totalStars,
+  };
+}
