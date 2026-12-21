@@ -284,11 +284,13 @@ const bump = (n) => {
 function snapshot(w, h) {
   const prr = renderer.getPixelRatio();
   const size = renderer.getSize(new THREE.Vector2());
-  const cam = new THREE.PerspectiveCamera(66, w / h, 0.1, 200);
-  cam.position.set(0, 1.7, 18.6);
-  cam.lookAt(0, 5.6, 30);
+  const cam = new THREE.PerspectiveCamera(64, w / h, 0.1, 200);
+  cam.position.set(0, 1.5, 19.2);
+  cam.lookAt(0, 5.2, 30);
   const vis = new Map([...spaces].map(([id, g]) => [id, g.visible]));
   for (const [id, g] of spaces) g.visible = id === 'room1000' || id === 'garden';
+  const meVis = [avatar.visible, myGlow.visible];
+  avatar.visible = myGlow.visible = false; // 내 몸이 카메라 바로 앞을 가리지 않게(다른 관람객은 그대로)
   renderer.setPixelRatio(1);
   renderer.setSize(w, h, false);
   renderer.render(scene, cam);
@@ -299,6 +301,7 @@ function snapshot(w, h) {
   renderer.setPixelRatio(prr);
   renderer.setSize(size.x, size.y, false);
   for (const [id, g] of spaces) g.visible = vis.get(id);
+  [avatar.visible, myGlow.visible] = meVis;
   return c;
 }
 
@@ -403,7 +406,7 @@ window.addEventListener('resize', () => {
 // ── 들어오기 화면 · 미리보기(사진 찍기) 모드 ───────────────────────
 const SHOTS = {
   garden: { x: SPAWN.x, z: SPAWN.z, a: SPAWN.a },
-  story: { x: -18, z: -16.5, a: Math.PI },
+  story: { x: -17.5, z: -21, a: Math.PI + 0.75 }, // 첫 줄에서 서쪽 사진 묶음 벽 쪽
   wall: { x: 23.5, z: 0.5, a: Math.PI / 2 },
   room1000: { x: 0, z: 18.6, a: 0 },
   lounge: { x: -19.6, z: 9, a: -Math.PI / 2 },
@@ -478,6 +481,7 @@ function setSpace(sp) {
     ex.prefetch(sp);
   }
   ui.lightPanel(sp === 'room1000' && phase === 'visit', { total });
+  if (sp === 'room1000') ui.hint(''); // 처음 안내가 남아 있으면 불빛 버튼과 겹치지 않게
   for (const [id, g] of spaces) g.visible = id === sp || neighbors(sp).includes(id);
 }
 
@@ -658,5 +662,6 @@ if (DEV) {
       }
     },
     spaceIds: () => SPACE_IDS.slice(),
+    three: () => ({ scene, camera, avatar, renderer }), // 개발용: 장면 살펴보기
   };
 }

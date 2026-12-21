@@ -11,7 +11,7 @@ export async function makeShareImage(view, { n, day, dateText }) {
   c.width = W;
   c.height = H;
   const g = c.getContext('2d');
-  g.fillStyle = '#121a33';
+  g.fillStyle = '#16120e';
   g.fillRect(0, 0, W, H);
   if (view && view.width && view.height) {
     const s = Math.max(W / view.width, TOP / view.height);

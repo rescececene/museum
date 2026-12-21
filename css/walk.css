@@ -89,17 +89,17 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #entry .load { width: min(220px, 60%); height: 2px; margin: 26px auto 4px; background: rgba(246, 239, 227, 0.22); border-radius: 2px; overflow: hidden; }
 #entry .load i { display: block; height: 100%; width: 4%; background: var(--cream); transition: width 0.4s ease; }
 
-/* 1000일 방: 내 불빛 켜기(조이스틱 · 행동 버튼 위 가운데) */
-#lightPanel { position: fixed; left: 0; right: 0; bottom: calc(env(safe-area-inset-bottom) + 160px); padding: 0 16px; text-align: center;
+/* 1000일 방: 내 불빛 켜기 — 위쪽(공간 이름 아래, 어두운 돔 앞)에 작게. 아래쪽 사람 · 받침을 가리지 않게 */
+#lightPanel { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top) + 62px); padding: 0 16px; text-align: center;
   pointer-events: none; text-shadow: 0 1px 10px rgba(6, 4, 2, 0.85); }
 #lightPanel .btns, #lightPanel .btns * { pointer-events: auto; }
-#lightPanel .result { margin: 0 0 12px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 21px; line-height: 1.35; word-break: keep-all; }
-#lightPanel .msg { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #ffe0bd; word-break: keep-all; }
+#lightPanel .result { margin: 0 0 10px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 19px; line-height: 1.35; word-break: keep-all; }
+#lightPanel .msg { margin: 0 0 10px; font-size: 13px; line-height: 1.5; color: #ffe0bd; word-break: keep-all; }
 #lightPanel .btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-#lightPanel .count { margin: 12px 0 0; font-size: 12px; opacity: 0.75; word-break: keep-all; }
+#lightPanel .btns button { height: 42px; font-size: 15px; padding: 0 18px; }
+#lightPanel .count { margin: 10px 0 0; font-size: 12px; opacity: 0.72; word-break: keep-all; }
 #lightBtn.wait, #lightBtn.wait:disabled { opacity: 1; color: var(--ink);
   background: linear-gradient(90deg, var(--cream) var(--fill, 0%), rgba(246, 239, 227, 0.4) var(--fill, 0%)); }
-body.inroom #near { bottom: calc(env(safe-area-inset-bottom) + 300px); }
 body.cardopen #lightPanel { visibility: hidden; }
 
 /* 그림 창 */

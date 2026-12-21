@@ -174,8 +174,10 @@ export function setRim(color, strength, dir, dirK = 0.6) {
   if (dir) RIM.uRimDir.value.set(dir[0], dir[1], dir[2]).normalize();
   RIM.uRimDirK.value = dirK;
 }
+// toneMapped: false — 장면의 NeutralToneMapping 은 아주 어두운 색에서 가장 작은 채널을 빼서(발끝) 옅은 색 기운을
+// 빨강 · 올리브처럼 진하게 만듦 → 그림자 사람은 톤 매핑 없이 그대로(어두워서 필요 없음)
 export function shadowMaterial(color = '#ffffff') {
-  const m = new THREE.MeshLambertMaterial({ color });
+  const m = new THREE.MeshLambertMaterial({ color, toneMapped: false });
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, RIM);
     sh.fragmentShader = sh.fragmentShader
