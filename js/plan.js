@@ -379,6 +379,7 @@ export function pickNear(list, me) {
     if (d > reach) continue;
     if (WALL_KINDS.has(s.kind) && -dx * Math.sin(s.a) - dz * Math.cos(s.a) < 0.4) continue; // 벽 물건은 앞에서만
     const facing = d > 1e-6 ? (dx * fx + dz * fz) / d : 1;
+    if (facing < -0.3 && d > 0.6) continue; // 등 뒤 것은 안 잡음(바로 발밑만 예외)
     const score = d * (1.6 - 0.6 * facing);
     if (score < bs) {
       bs = score;
