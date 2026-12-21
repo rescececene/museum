@@ -19,8 +19,8 @@ export const SCENE_FILES = {
     {url: "garden.glb", bytes: 207532},
     {url: "garden_lm.webp", bytes: 134310, lmScale: 3.51328},
     {url: "garden_lm_1k.webp", bytes: 63812, lmScale: 3.51328, lowres: true},
-    {url: "garden_night_lm.webp", bytes: 144924, lmScale: 0.85111, night: true},
-    {url: "garden_night_lm_1k.webp", bytes: 64978, lmScale: 0.85111, night: true, lowres: true},
+    {url: "garden_night_lm.webp", bytes: 146824, lmScale: 0.86004, night: true},
+    {url: "garden_night_lm_1k.webp", bytes: 66980, lmScale: 0.86004, night: true, lowres: true},
     {url: "tex/fabric.webp", bytes: 6606},
     {url: "tex/limestone.webp", bytes: 45862},
     {url: "tex/stone_panel.webp", bytes: 5126},
@@ -47,10 +47,12 @@ export const SCENE_FILES = {
     {url: "tex/wood_dark.webp", bytes: 73298}
   ],
   lounge: [
-    {url: "lounge.glb", bytes: 28900},
-    {url: "lounge_lm.webp", bytes: 35140, lmScale: 7.20351},
+    {url: "lounge.glb", bytes: 157952},
+    {url: "lounge_lm.webp", bytes: 148952, lmScale: 3.27331},
+    {url: "lounge_lm_1k.webp", bytes: 62130, lmScale: 3.27331, lowres: true},
     {url: "tex/fabric.webp", bytes: 6606},
-    {url: "tex/plaster_beige.webp", bytes: 888},
+    {url: "tex/plaster_dark.webp", bytes: 16018},
+    {url: "tex/wood_dark.webp", bytes: 73298},
     {url: "tex/wood_oak.webp", bytes: 80000}
   ],
 };
@@ -87,7 +89,7 @@ export const BLOOM = {
   story: { strength: 0.6, radius: 0.6, threshold: 1.05 },
   wall: { strength: 0.45, radius: 0.6, threshold: 1.9 },
   room1000: { strength: 0.85, radius: 0.8, threshold: 0.85 },
-  lounge: { strength: 0.4, radius: 0.5, threshold: 1.6 },
+  lounge: { strength: 0.45, radius: 0.55, threshold: 1.4 },
 };
 export function bloomFor(spaceId) {
   return (spaceId === 'garden' && NIGHT ? BLOOM.garden_night : BLOOM[spaceId]) || BLOOM.garden;
@@ -113,7 +115,7 @@ const MOOD = {
   story: { sky: [0.5, 0.46, 0.42], ground: [0.16, 0.14, 0.12], hemi: 0.55, dir: [1.0, 0.84, 0.66], dirI: 1.6, from: [0.25, 1, 0.15], gain: 1.0, bg: 0x0d0c0c },
   wall: { sky: [0.16, 0.16, 0.28], ground: [0.55, 0.62, 0.92], hemi: 1.7, dir: [0.86, 0.9, 1.0], dirI: 2.4, from: [1, 0.25, 0], gain: 1.3, bg: 0x070915 },
   room1000: { sky: [0.16, 0.08, 0.04], ground: [0.04, 0.025, 0.015], hemi: 1.0, dir: [1.0, 0.72, 0.46], dirI: 0.9, from: [0, 1, 0.05], gain: 0.8, bg: 0x050404 },
-  lounge: { sky: [0.95, 0.86, 0.74], ground: [0.45, 0.31, 0.2], hemi: 2.3, dir: [1.0, 0.86, 0.7], dirI: 1.3, from: [0.2, 1, -0.1], gain: 1.1, bg: 0x2b2520 },
+  lounge: { sky: [0.42, 0.34, 0.27], ground: [0.13, 0.1, 0.08], hemi: 1.0, dir: [1.0, 0.8, 0.6], dirI: 1.5, from: [0.3, 1, 0.15], gain: 1.0, bg: 0x0e0c0b },
   garden_night: { sky: [0.05, 0.065, 0.12], ground: [0.16, 0.11, 0.07], hemi: 1.1, dir: [0.62, 0.72, 1.0], dirI: 0.3, from: [0.55, 0.77, -0.32], gain: 0.55, bg: 0x04060c },
 };
 const moodOf = (id) => (id === 'garden' && NIGHT ? MOOD.garden_night : MOOD[id]);
@@ -282,11 +284,12 @@ const MATS = {
   r_dome: { color: [0.006, 0.0055, 0.005] },
   r_ped: { color: [0.025, 0.021, 0.018] },
   r_bench: { tex: 'wood_dark', tint: [1.2, 1.15, 1.1] },
-  l_wall: { tex: 'plaster_beige', tint: [1.3, 1.55, 1.95] },
-  l_floor: { tex: 'wood_oak', tint: [0.82, 0.9, 1.0] },
-  l_ceil: { tex: 'plaster_beige', tint: [1.4, 1.75, 2.4] },
+  l_wall: { tex: 'plaster_dark', tint: [1.5, 1.42, 1.32] },
+  l_floor: { tex: 'wood_dark', tint: [1.1, 1.02, 0.95] },
+  l_ceil: { color: [0.028, 0.026, 0.025] },
   l_sofa: { tex: 'fabric', tint: [1.4, 1.35, 1.25] },
   l_wood: { tex: 'wood_oak', tint: [0.6, 0.55, 0.5] },
+  l_path: { tex: 'wood_oak', tint: [0.62, 0.5, 0.42] },
   e_box: { emit: [1.6, 1.552, 1.488] },
   e_cell: { emit: [0.44, 0.473, 0.55] },
   e_line: { emit: [0.0754, 0.0832, 0.13] },
@@ -296,7 +299,8 @@ const MATS = {
   e_cove: { emit: [36.0, 22.32, 12.24] },
   e_ring: { emit: [3.0, 1.98, 1.14] },
   e_panel: { emit: [3.5, 3.01, 2.45] },
-  e_screen: { emit: [0.225, 0.23, 0.25] },
+  e_screen: { emit: [0.63, 0.644, 0.7] },
+  e_tv: { emit: [0.28, 0.2975, 0.35] },
   canopy0: { color: [0.12, 0.117, 0.112], unlit: true },
   canopy1: { color: [0.09, 0.087, 0.083], unlit: true },
   canopy2: { color: [0.07, 0.068, 0.065], unlit: true },
