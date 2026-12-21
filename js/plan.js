@@ -327,7 +327,7 @@ add({ id: 'aw-shorts', kind: 'cluster', space: 'lounge', ...onX(-18, -1.5, 'W'),
 [['outing', -5.4, 'E'], ['tips', -2.6, 'E'], ['members', -2.6, 'W'], ['trivia', -5.4, 'W']].forEach(([what, z, look]) => add({ id: `aw-corner-${what}`, kind: 'aw-corner', space: 'lounge', what, ...onX(-27, z, look), w: 2.4, h: 1.8, y: 1.9 }));
 export const AW_PATH = { x0: -20.5, x1: -37.0, z: 9, n: 25 };
 for (let i = 0; i < AW_PATH.n; i++) add({ id: `aw-ring-${i}`, kind: 'aw-ring', space: 'lounge', i, x: AW_PATH.x0 + ((AW_PATH.x1 - AW_PATH.x0) * i) / (AW_PATH.n - 1), z: AW_PATH.z, a: -Math.PI / 2 });
-for (const i of [0, 10]) {
+for (const i of [0, 10, 20]) { // 기념패 셋: 10만 · 100만 · 200만(12-22 사용자 요청 — 유튜브 버튼 모양)
   const x = AW_PATH.x0 + ((AW_PATH.x1 - AW_PATH.x0) * i) / (AW_PATH.n - 1);
   add({ id: `aw-plaque-${i}`, kind: 'aw-plaque', space: 'lounge', ring: i, x, z: AW_PATH.z + 1.6, a: Math.PI, r: 0.4, h: 1.1 });
   OBST_C.push({ x, z: AW_PATH.z + 1.6, r: 0.4 });

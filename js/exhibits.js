@@ -137,7 +137,15 @@ export function fmtSubs(n) {
   return man ? `${fmtN(man)}만${chun ? ` ${chun}천` : ''}` : fmtN(n);
 }
 const fmtPeriod = (p) => String(p || '').replace(/-/g, '.');
-// 안원잘부관: 큰 화면 슬라이드 · TV 16(2000만 · 1000만) · 장 6 · 본편 · 쇼츠 묶음(날짜 순, 하나도 빠짐없이) · 구석 4 · 구독자의 길 25 · 기념패 2
+// 기념패(유튜브 버튼 모양 — 12-22 사용자가 준 실물 사진 두 장(은 · 금)을 따라 함): 10만 은 · 100만 금은 실물 문구 그대로,
+// 200만은 유튜브가 주는 버튼이 없는 단계라 리센느 분홍빛 로즈골드 + 맨 아래 유튜브 로고 대신 '리마인 일동'
+const commas = (n) => String(Math.floor(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+export function plaqueFace(m, name) {
+  const subs = Number(m && m.subs) || 0;
+  const tier = subs >= 2000000 ? 'rose' : subs >= 1000000 ? 'gold' : 'silver';
+  return { tier, lines: ['Presented to', name || '', `For passing ${commas(subs)} subscribers`], bottom: tier === 'rose' ? '리마인 일동' : 'YouTube' };
+}
+// 안원잘부관: 큰 화면 슬라이드 · TV 16(2000만 · 1000만) · 장 6 · 본편 · 쇼츠 묶음(날짜 순, 하나도 빠짐없이) · 구석 4 · 구독자의 길 25 · 기념패 3
 export function layoutAw(D) {
   const A = D.AWS;
   if (!A) return null;
@@ -228,8 +236,241 @@ function awCard(p, D, opt) {
     return { tag: '안원잘부', title: c.title || '', lines: [c.line || '', ...(c.items || []).map((i) => [fmtDate(i.date), i.title, i.guest].filter(Boolean).join(' · '))] };
   }
   if (p.aw === 'ring') return { tag: '구독자의 길', title: `구독자 ${fmtSubs(p.m.subs)}`, sub: fmtDate(p.m.date), lines: [p.m.note || ''] };
-  if (p.aw === 'plaque') return { tag: '기념패', title: `구독자 ${fmtSubs(p.m.subs)}`, sub: fmtDate(p.m.date), lines: [] };
+  if (p.aw === 'plaque') {
+    const tier = plaqueFace(p.m, '').tier;
+    const how = tier === 'silver' ? '유튜브 실버 버튼 모양으로 만든 기념패예요' : tier === 'gold' ? '유튜브 골드 버튼 모양으로 만든 기념패예요' : '유튜브는 200만 버튼이 없어서, 리마인이 리센느 분홍빛 로즈골드로 만든 기념패예요';
+    return { tag: '기념패', title: `구독자 ${fmtSubs(p.m.subs)}`, sub: fmtDate(p.m.date), lines: [how, p.m.note || ''].filter(Boolean) };
+  }
   return { title: p.label || '', lines: [] };
+}
+
+// 기념패 판 색: 실물 사진(은 = 밝은 결 알루미늄 위 볼록한 회갈색 단추 · 금 = 결 있는 금판에 오목한 창 + 밝은 세모)
+const PLAQUE_TONE = {
+  silver: { base: ['#eceef0', '#d5d7db', '#b7bac0'], band: 'rgba(255,255,255,0.5)', icon: ['#9b958b', '#79736a'], side: '#5d5850', ink: '#696661', logo: '#76736e', recess: false, edge: '#c4c7cc' },
+  gold: { base: ['#ead193', '#d3b16c', '#b38e4b'], band: 'rgba(255,246,218,0.45)', icon: ['#ad9b62', '#94824f'], tri: ['#e6c39a', '#c99c6c'], ink: '#fffaf0', logo: '#fffaf0', recess: true, edge: '#c6a25e' },
+  rose: { base: ['#f3d6cb', '#e2b5a7', '#c79488'], band: 'rgba(255,242,236,0.5)', icon: ['#cd9a8e', '#b48176'], tri: ['#f7ddd4', '#e5b9ad'], ink: '#fffaf7', logo: '#fffaf7', recess: true, edge: '#d8a999' },
+};
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y);
+  g.arcTo(x + w, y, x + w, y + h, r);
+  g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r);
+  g.arcTo(x, y, x + w, y, r);
+  g.closePath();
+}
+function triPath(g, x0, y0, x1, y1) {
+  g.beginPath();
+  g.moveTo(x0, y0);
+  g.lineTo(x1, (y0 + y1) / 2);
+  g.lineTo(x0, y1);
+  g.closePath();
+}
+// 결 있는 금속(가로로 가는 결 + 비스듬한 밝은 띠) — 같은 그림이 늘 나오게 씨앗 고정
+function brushed(g, W, H, T, seed = 7) {
+  let sd = seed >>> 0;
+  const rnd = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const base = g.createLinearGradient(0, 0, W * 0.35, H);
+  base.addColorStop(0, T.base[0]);
+  base.addColorStop(0.55, T.base[1]);
+  base.addColorStop(1, T.base[2]);
+  g.fillStyle = base;
+  g.fillRect(0, 0, W, H);
+  const band = g.createLinearGradient(0, H * 0.18, W * 0.5, H * 0.72);
+  band.addColorStop(0, 'rgba(255,255,255,0)');
+  band.addColorStop(0.48, T.band);
+  band.addColorStop(0.62, 'rgba(255,255,255,0)');
+  g.fillStyle = band;
+  g.fillRect(0, 0, W, H);
+  for (let y = 0; y < H; y++) {
+    const a = rnd() * 0.06;
+    g.fillStyle = rnd() < 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a * 0.7})`;
+    g.fillRect(0, y, W, 1);
+  }
+  for (let k = 0; k < 520; k++) {
+    const y = rnd() * H;
+    const x = rnd() * W * 0.8;
+    const l = W * (0.15 + rnd() * 0.7);
+    g.fillStyle = rnd() < 0.55 ? `rgba(255,255,255,${0.05 + rnd() * 0.09})` : `rgba(0,0,0,${0.03 + rnd() * 0.06})`;
+    g.fillRect(x, y, l, 1);
+  }
+}
+// 판 한 장 그리기(W × H 캔버스, 실물 사진의 자리 비율 그대로)
+function paintPlaque(g, W, H, face) {
+  const T = PLAQUE_TONE[face.tier];
+  const bg = document.createElement('canvas');
+  bg.width = W;
+  bg.height = H;
+  brushed(bg.getContext('2d'), W, H, T, face.tier === 'silver' ? 7 : face.tier === 'gold' ? 11 : 23);
+  g.save();
+  g.drawImage(bg, 0, 0);
+  // 큰 재생 단추: 가운데 · 위에서 35%
+  const iw = W * 0.54;
+  const ih = iw * 0.7;
+  const ix = (W - iw) / 2;
+  const iy = H * 0.35 - ih / 2;
+  const ir = ih * 0.27;
+  const tx0 = W / 2 - iw * 0.075;
+  const tx1 = W / 2 + iw * 0.165;
+  const ty0 = H * 0.35 - ih * 0.205;
+  const ty1 = H * 0.35 + ih * 0.205;
+  if (!T.recess) {
+    // 은: 판 위에 붙은 볼록한 단추(오른쪽 · 아래로 두께와 그림자)
+    g.save();
+    g.shadowColor = 'rgba(0,0,0,0.32)';
+    g.shadowBlur = W * 0.025;
+    g.shadowOffsetX = W * 0.012;
+    g.shadowOffsetY = W * 0.014;
+    roundRect(g, ix + W * 0.009, iy + W * 0.008, iw, ih, ir);
+    g.fillStyle = T.side;
+    g.fill();
+    g.restore();
+    const ig = g.createLinearGradient(0, iy, 0, iy + ih);
+    ig.addColorStop(0, T.icon[0]);
+    ig.addColorStop(1, T.icon[1]);
+    roundRect(g, ix, iy, iw, ih, ir);
+    g.fillStyle = ig;
+    g.fill();
+    g.save();
+    roundRect(g, ix, iy, iw, ih, ir);
+    g.clip();
+    g.globalAlpha = 0.35;
+    g.drawImage(bg, 0, 0);
+    g.globalAlpha = 1;
+    g.fillStyle = ig;
+    g.globalAlpha = 0.72;
+    g.fillRect(ix, iy, iw, ih);
+    g.globalAlpha = 1;
+    g.lineWidth = W * 0.006;
+    g.strokeStyle = 'rgba(255,255,255,0.28)';
+    roundRect(g, ix + 1, iy + 1, iw - 2, ih - 2, ir);
+    g.stroke();
+    g.restore();
+    // 세모는 뚫려서 뒤의 판이 보임 + 왼쪽 · 위 안쪽 벽 그늘
+    g.save();
+    triPath(g, tx0, ty0, tx1, ty1);
+    g.clip();
+    g.drawImage(bg, 0, 0);
+    g.shadowColor = 'rgba(0,0,0,0.45)';
+    g.shadowBlur = W * 0.012;
+    g.shadowOffsetX = W * 0.006;
+    g.shadowOffsetY = W * 0.006;
+    g.beginPath();
+    g.rect(0, 0, W, H);
+    g.moveTo(tx0, ty0);
+    g.lineTo(tx0, ty1);
+    g.lineTo(tx1, (ty0 + ty1) / 2);
+    g.closePath();
+    g.fillStyle = '#000';
+    g.fill('evenodd');
+    g.restore();
+  } else {
+    // 금 · 로즈골드: 판에 파인 오목한 창(위 · 왼쪽 안 그늘, 아래 테 빛) + 그 안에 밝은 세모가 도드라짐
+    const ig = g.createLinearGradient(0, iy, 0, iy + ih);
+    ig.addColorStop(0, T.icon[1]);
+    ig.addColorStop(1, T.icon[0]);
+    roundRect(g, ix, iy, iw, ih, ir);
+    g.fillStyle = ig;
+    g.fill();
+    g.save();
+    roundRect(g, ix, iy, iw, ih, ir);
+    g.clip();
+    g.globalAlpha = 0.25;
+    g.drawImage(bg, 0, 0);
+    g.globalAlpha = 1;
+    g.shadowColor = 'rgba(40,25,5,0.5)';
+    g.shadowBlur = W * 0.02;
+    g.shadowOffsetX = W * 0.008;
+    g.shadowOffsetY = W * 0.011;
+    g.beginPath();
+    g.rect(-W, -H, W * 3, H * 3);
+    g.moveTo(ix + ir, iy);
+    g.arcTo(ix, iy, ix, iy + ih, ir);
+    g.arcTo(ix, iy + ih, ix + iw, iy + ih, ir);
+    g.arcTo(ix + iw, iy + ih, ix + iw, iy, ir);
+    g.arcTo(ix + iw, iy, ix, iy, ir);
+    g.closePath();
+    g.fillStyle = '#000';
+    g.fill('evenodd');
+    g.restore();
+    const rim = g.createLinearGradient(ix, iy, ix + iw * 0.4, iy + ih * 1.2);
+    rim.addColorStop(0, 'rgba(0,0,0,0.25)');
+    rim.addColorStop(1, 'rgba(255,255,255,0.6)');
+    g.lineWidth = W * 0.005;
+    g.strokeStyle = rim;
+    roundRect(g, ix, iy, iw, ih, ir);
+    g.stroke();
+    g.save();
+    g.shadowColor = 'rgba(40,25,5,0.4)';
+    g.shadowBlur = W * 0.01;
+    g.shadowOffsetX = W * 0.004;
+    g.shadowOffsetY = W * 0.006;
+    const tg = g.createLinearGradient(tx0, ty0, tx1, ty1);
+    tg.addColorStop(0, T.tri[0]);
+    tg.addColorStop(1, T.tri[1]);
+    triPath(g, tx0, ty0, tx1, ty1);
+    g.fillStyle = tg;
+    g.fill();
+    g.restore();
+  }
+  // 글: Presented to · 채널 이름 · For passing … subscribers
+  g.fillStyle = T.ink;
+  g.textAlign = 'center';
+  g.textBaseline = 'alphabetic';
+  const fitW = (txt, weight, size, max) => {
+    let z = size;
+    g.font = `${weight} ${z}px ${SANS}`;
+    while (g.measureText(txt).width > max && z > 8) {
+      z -= 1;
+      g.font = `${weight} ${z}px ${SANS}`;
+    }
+  };
+  fitW(face.lines[0], 500, W * 0.026, W * 0.8);
+  g.fillText(face.lines[0], W / 2, H * 0.705);
+  fitW(face.lines[1], 600, W * 0.04, W * 0.86);
+  g.fillText(face.lines[1], W / 2, H * 0.748);
+  fitW(face.lines[2], 500, W * 0.035, W * 0.84);
+  g.fillText(face.lines[2], W / 2, H * 0.79);
+  // 맨 아래: 유튜브 로고(작은 단추 + 글자) · 200만은 '리마인 일동'
+  g.fillStyle = T.logo;
+  if (face.bottom === 'YouTube') {
+    g.font = `800 ${W * 0.072}px ${SANS}`;
+    if ('letterSpacing' in g) g.letterSpacing = `${-W * 0.003}px`;
+    const tw = g.measureText('YouTube').width;
+    const lw = W * 0.1;
+    const lh = lw * 0.7;
+    const gap = W * 0.014;
+    const x0 = W / 2 - (lw + gap + tw) / 2;
+    const cy = H * 0.885;
+    roundRect(g, x0, cy - lh / 2, lw, lh, lh * 0.27);
+    g.fill();
+    g.save();
+    triPath(g, x0 + lw * 0.41, cy - lh * 0.21, x0 + lw * 0.65, cy + lh * 0.21);
+    g.clip();
+    g.drawImage(bg, 0, 0);
+    g.restore();
+    g.textAlign = 'left';
+    g.fillText('YouTube', x0 + lw + gap, cy + W * 0.025);
+    if ('letterSpacing' in g) g.letterSpacing = '0px';
+  } else {
+    g.font = `700 ${W * 0.05}px ${SERIF}`;
+    g.fillText(face.bottom, W / 2, H * 0.9);
+  }
+  // 두꺼운 판의 모서리: 위 · 왼쪽은 밝게, 아래 · 오른쪽은 어둡게
+  g.lineWidth = W * 0.008;
+  g.strokeStyle = 'rgba(255,255,255,0.55)';
+  g.beginPath();
+  g.moveTo(0, H);
+  g.lineTo(0, 0);
+  g.lineTo(W, 0);
+  g.stroke();
+  g.strokeStyle = 'rgba(0,0,0,0.22)';
+  g.beginPath();
+  g.moveTo(W, 0);
+  g.lineTo(W, H);
+  g.lineTo(0, H);
+  g.stroke();
+  g.restore();
 }
 
 export const totalsLine = (T) => `시상식 상 ${T.awards}개 · 음악방송 1위 통산 ${T.wins}회`;
@@ -765,7 +1006,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   let fontsOk = false;
   const fontJob = (async () => {
     if (typeof document === 'undefined' || !document.fonts) return;
-    const want = Promise.all([document.fonts.load(`700 64px ${SERIF}`), document.fonts.load(`400 64px ${SERIF}`), document.fonts.load(`500 40px ${SANS}`), document.fonts.load(`600 40px ${SANS}`)]);
+    const want = Promise.all([document.fonts.load(`700 64px ${SERIF}`), document.fonts.load(`400 64px ${SERIF}`), document.fonts.load(`500 40px ${SANS}`), document.fonts.load(`600 40px ${SANS}`), document.fonts.load(`800 40px ${SANS}`)]);
     await Promise.race([want.then(() => (fontsOk = true)), new Promise((r) => setTimeout(r, 2500))]).catch(() => {});
     return want.then(() => (fontsOk = true)).catch(() => {});
   })();
@@ -2228,6 +2469,7 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   const AWD = data.AWS;
   let slideNow = null;
   const awTick = { ringGeo: null, ringBase: [], ringCol: null, textGeo: null, textBase: [], onair: null, slide: null };
+  const plaqueFaces = new Map(); // 기념패 자리 id → 그린 앞면(보기 카드에 크게 보여 줌)
   if (aw && AWD) {
     const vById = new Map(AWD.VIDEOS.map((v) => [v.id, v]));
     // 격자 아틀라스(영상 그림을 칸마다) — 받는 대로 한 장씩, 멀어지면 내려놓음
@@ -2383,12 +2625,27 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       const s = c.slot;
       frames.wallBox(s, -s.w / 2, s.w / 2, s.y - s.h / 2, s.y + s.h / 2, WALL_N, WALL_N + 0.03, faces(lin('#17171c'), lin('#25252b'), lin('#34343b'), dark));
     }
-    // 6) 기념패 2: 받침(구워짐) 위 작은 대 + 은 · 금 판(숫자와 날짜만)
+    // 6) 기념패 3(10만 은 · 100만 금 · 200만 로즈골드): 받침(구워짐) 위 작은 대 + 유튜브 버튼 모양 두꺼운 금속판(앞면은 그림)
     for (const pq of aw.plaques) {
       const s = pq.slot;
-      const gold = pq.m.subs >= 1000000;
-      const g = new THREE.BoxGeometry(0.46, 0.58, 0.03).toNonIndexed();
-      const col = C(gold ? '#d9b45a' : '#c9ccd4');
+      const face = plaqueFace(pq.m, (AWD.CHANNEL && AWD.CHANNEL.name) || '');
+      const T = PLAQUE_TONE[face.tier];
+      const FW = MOBILE ? 512 : 640;
+      const fc = canvas(FW, FW * 1.25);
+      const paint = () => paintPlaque(fc.getContext('2d'), fc.width, fc.height, face);
+      paint();
+      const ftex = texOf(fc);
+      const shot = { canvas: fc, url: '' };
+      plaqueFaces.set(s.id, shot);
+      if (!fontsOk)
+        fontJob.then(() => {
+          if (!fontsOk || disposed) return;
+          paint();
+          ftex.needsUpdate = true;
+          shot.url = '';
+        });
+      const g = new THREE.BoxGeometry(0.46, 0.575, 0.045);
+      const col = C(T.edge);
       const arr = new Float32Array(g.getAttribute('position').count * 3);
       for (let i = 0; i < arr.length; i += 3) {
         arr[i] = col.r;
@@ -2396,7 +2653,9 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
         arr[i + 2] = col.b;
       }
       g.setAttribute('color', new THREE.BufferAttribute(arr, 3));
-      const m = addTo('lounge', new THREE.Mesh(g, shadeMat(0.9, 'lounge')));
+      const edge = shadeMat(0.9, 'lounge');
+      const front = tint(new THREE.MeshBasicMaterial({ map: ftex }), 'lounge');
+      const m = addTo('lounge', new THREE.Mesh(g, [edge, edge, edge, edge, front, edge]));
       m.position.set(s.x, s.h + 0.34, s.z);
       m.rotation.set(-0.22, s.a, 0, 'YXZ');
       const stand = addTo('lounge', new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.05, 0.14), shadeMat(0.2, 'lounge')));
@@ -2474,16 +2733,6 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
           g.fillText(txt, x + w / 2, y + h * 0.72);
         } }, { k: t.item.level >= 2000 ? 'gold' : 'light', s, u: 0, y: s.y - s.h / 2 + 0.06, w: s.w * 0.9, h: 0.075, n: WALL_N + 0.073 });
       }
-      for (const pq of aw.plaques) {
-        const txt = fmtSubs(pq.m.subs);
-        push({ w: 0.42 * m * 1.5, h: 0.5 * m * 1.5, draw: (g, x, y, w, h) => {
-          g.textAlign = 'center';
-          fit(g, txt, 700, h * 0.26, SERIF, w * 0.86);
-          g.fillText(txt, x + w / 2, y + h * 0.5);
-          g.font = `500 ${h * 0.08}px ${SANS}`;
-          g.fillText(fmtDate(pq.m.date), x + w / 2, y + h * 0.72);
-        } }, { k: 'plaque', pq });
-      }
       for (const c of aw.corners) {
         const s = c.slot;
         const card = awCard({ aw: 'corner', what: c.what }, data, {});
@@ -2527,22 +2776,10 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
       }
       if (!items.length) return;
       const A2 = textAtlas(items, 2048);
-      const geo = { cream: new Geo(), light: new Geo(), gold: new Geo(), plaque: new Geo(), onair: new Geo() };
+      const geo = { cream: new Geo(), light: new Geo(), gold: new Geo(), onair: new Geo() };
       const floorPos = [];
       const floorUv = [];
       parts.forEach((pt, i) => {
-        if (pt.k === 'plaque') {
-          const pl = pt.pq.plate;
-          const q = new THREE.PlaneGeometry(0.42, 0.5);
-          const [u0, v0, u1, v1] = A2.uv(i);
-          const uva = q.getAttribute('uv');
-          for (let k = 0; k < uva.count; k++) uva.setXY(k, uva.getX(k) ? u1 : u0, uva.getY(k) ? v1 : v0);
-          q.translate(0, 0, 0.0165);
-          q.applyMatrix4(pl.matrixWorld.compose(pl.position, pl.quaternion, pl.scale));
-          const tm = addTo('lounge', new THREE.Mesh(q, textMat(A2.tex, 'lounge', '#3a3226', 1)));
-          tm.renderOrder = 3;
-          return;
-        }
         if (pt.k === 'floor') {
           floorPos.push(pt.r);
           floorUv.push(A2.uv(i));
@@ -2754,7 +2991,13 @@ export async function buildExhibits(root, { renderer, camera } = {}) {
   }
 
   function cardFor(p) {
-    return makeCard(p, data, { stars: totalStars, slide: slideNow });
+    const c = makeCard(p, data, { stars: totalStars, slide: slideNow });
+    const shot = p.aw === 'plaque' && plaqueFaces.get(p.id);
+    if (shot) {
+      if (!shot.url) shot.url = shot.canvas.toDataURL('image/png');
+      c.img = { src: shot.url, alt: `${c.title} 기념패` };
+    }
+    return c;
   }
 
   function dispose() {

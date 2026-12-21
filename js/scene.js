@@ -47,9 +47,9 @@ export const SCENE_FILES = {
     {url: "tex/wood_dark.webp", bytes: 73298}
   ],
   lounge: [
-    {url: "lounge.glb", bytes: 157952},
-    {url: "lounge_lm.webp", bytes: 148952, lmScale: 3.27331},
-    {url: "lounge_lm_1k.webp", bytes: 62130, lmScale: 3.27331, lowres: true},
+    {url: "lounge.glb", bytes: 161244},
+    {url: "lounge_lm.webp", bytes: 150414, lmScale: 3.27236},
+    {url: "lounge_lm_1k.webp", bytes: 62678, lmScale: 3.27236, lowres: true},
     {url: "tex/fabric.webp", bytes: 6606},
     {url: "tex/plaster_dark.webp", bytes: 16018},
     {url: "tex/wood_dark.webp", bytes: 73298},
