@@ -59,8 +59,10 @@ export function createWalkers(scene) {
   const lp = new THREE.Vector3();
   let clock = 0;
 
+  let shown = -1;
   function update(dt) {
     clock += dt;
+    if (!list.size && shown === 0) return; // 아무도 없으면 버퍼를 다시 올리지 않음
     let i = 0;
     const k = 1 - Math.exp(-dt * 6);
     for (const [, w] of list) {
@@ -88,10 +90,12 @@ export function createWalkers(scene) {
       w.ca += da * k;
       const moving = !w.s && (gap > 0.06 || ahead);
       if (moving) w.ph += dt * Math.min(14, (ahead ? SPEED : Math.min(SPEED, (gap * 6) / 1)) * STRIDE); // 걸음 빠르기 = 다가가는 빠르기
-      const floorY = w.seat ? w.seat.top : heightAt(w.cx, w.cz);
-      w.cy = w.cy == null ? floorY : w.seat ? floorY : followY(w.cy, floorY, dt);
+      // 앉은 높이 · 앉은 자세는 자리에 거의 닿은 뒤에(그 전엔 걸어가는 모습 — 떠서 날아가지 않게)
+      const at = w.seat && Math.hypot(w.cx - (w.seat.x ?? w.px), w.cz - (w.seat.z ?? w.pz)) < 0.25;
+      const floorY = at ? w.seat.top : heightAt(w.cx, w.cz);
+      w.cy = w.cy == null ? floorY : at ? floorY : followY(w.cy, floorY, dt);
       const et = clock - w.et;
-      poseParts(pose, { k: w.ek, t: et, phase: w.ph, walking: moving, sit: w.seat ? w.seat.kind : null });
+      poseParts(pose, { k: w.ek, t: et, phase: w.ph, walking: moving || (w.seat && !at), sit: at ? w.seat.kind : null });
       root.position.set(w.cx, w.cy, w.cz);
       root.rotation.set(0, w.ca, pose.sway);
       root.updateMatrix();
@@ -103,10 +107,10 @@ export function createWalkers(scene) {
       shadow.setMatrixAt(i, m.makeTranslation(w.cx, heightAt(w.cx, w.cz) + 0.02, w.cz).multiply(S.makeRotationY(w.ca)));
       armL.setMatrixAt(i, m.multiplyMatrices(R, pose.armL));
       armR.setMatrixAt(i, m.multiplyMatrices(R, pose.armR));
-      legL.setMatrixAt(i, w.seat ? ZERO : m.multiplyMatrices(R, pose.legL));
-      legR.setMatrixAt(i, w.seat ? ZERO : m.multiplyMatrices(R, pose.legR));
-      legsSit.setMatrixAt(i, w.seat && w.seat.kind !== 'floor' ? R : ZERO);
-      legsFloor.setMatrixAt(i, w.seat && w.seat.kind === 'floor' ? R : ZERO);
+      legL.setMatrixAt(i, at ? ZERO : m.multiplyMatrices(R, pose.legL));
+      legR.setMatrixAt(i, at ? ZERO : m.multiplyMatrices(R, pose.legR));
+      legsSit.setMatrixAt(i, at && w.seat.kind !== 'floor' ? R : ZERO);
+      legsFloor.setMatrixAt(i, at && w.seat.kind === 'floor' ? R : ZERO);
       m.multiplyMatrices(R, pose.upper).multiply(pose.stick);
       frame.setMatrixAt(i, m);
       core.setMatrixAt(i, m);
@@ -120,7 +124,7 @@ export function createWalkers(scene) {
       glowPos[i * 3 + 2] = lp.z;
       tint(w.col || 0, c);
       for (const t of tinted) t.setColorAt(i, c);
-      w.head = w.cy + HEAD_TOP - (w.seat ? SIT_DROP : 0);
+      w.head = w.cy + HEAD_TOP - (at ? SIT_DROP : 0);
       i++;
     }
     for (const x of all) {
@@ -130,6 +134,7 @@ export function createWalkers(scene) {
     }
     glowGeo.setDrawRange(0, i);
     glowGeo.getAttribute('position').needsUpdate = true;
+    shown = i;
   }
 
   return {

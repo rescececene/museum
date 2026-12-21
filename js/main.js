@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { dayAt, dateOf } from './days.js';
 import { SPAWN, SPACE_NAME, SEATS, move, heightAt, spaceAt, openAt, cameraClamp, pickNear, CAM_DIST } from './plan.js';
-import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront } from './walk.js';
+import { seatNear, sitPose, followY, camWant, liftCam, PITCH, GAZE, neighbors, doorAhead, SPACE_IDS, findPath, standSpot, seatFront, insideSpace } from './walk.js';
 import { createAvatar, setRim, HEAD_TOP, SIT_DROP, EMOTE_SEC, GLOW, floorGlowMaterial, floorGlowGeometry, setFloorGlow, stepFloorGlow } from './avatar.js';
 import { createWalkers } from './walkers.js';
 import { createControls } from './controls.js';
@@ -40,7 +40,16 @@ const $ = (s) => document.querySelector(s);
 const canvas = document.getElementById('scene');
 
 // ── 그리기 준비 ───────────────────────────────────────────────
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !isMobile, powerPreference: 'high-performance' });
+} catch (e) {
+  console.warn('[main] WebGL 2 없음', e && e.message);
+}
+if (!renderer) {
+  ui.noWebGL(); // 이 기기에서는 3D 박물관을 열 수 없어요(로딩 띠는 멈춤)
+  await new Promise(() => {}); // 여기서 멈춤(아무것도 그리지 않음)
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobile ? 1.5 : 2));
 renderer.setSize(window.innerWidth, window.innerHeight, false);
 SC.setupRenderer(renderer);
@@ -52,8 +61,13 @@ const fovFor = () => (window.innerWidth < window.innerHeight ? 64 : 52); // 세�
 const camera = new THREE.PerspectiveCamera(fovFor(), window.innerWidth / window.innerHeight, 0.1, 220);
 const camDist = DEV && Q.get('camdist') ? Number(Q.get('camdist')) : CAM_DIST;
 
-// ── 빛 번짐(블룸): 가볍게, 느리면 저절로 끔(?bloom=0 끔 · ?bloom=1 늘 켬) ──
+// ── 빛 번짐(블룸): 가볍게(?bloom=0 끔 · ?bloom=1 늘 켬 · 그 밖은 저절로) ──
+// 휴대폰: 꺼진 채 시작 → 3초 뒤부터 2초 평균이 18ms(약 55fps) 이하일 때만 켬 → 33ms 넘는 구간이 한 번이면 끔(저전력 30fps 도)
+// 컴퓨터: 켜진 채 시작 → 2초 평균이 45ms 넘는 구간이 두 번 이어지면 끔
 const BLOOM_Q = DEV ? Q.get('bloom') : null;
+const MOBILE_BLOOM = isMobile && BLOOM_Q !== '1';
+const ON_MS = DEV && Q.get('bloomon') ? Number(Q.get('bloomon')) : 18;
+const OFF_MS = DEV && Q.get('bloomoff') ? Number(Q.get('bloomoff')) : 33;
 const BLOOM_DEF = { strength: 0.5, radius: 0.6, threshold: 1.2 };
 const bloomVals = (sp) => (typeof SC.bloomFor === 'function' ? SC.bloomFor(sp) : SC.BLOOM && SC.BLOOM[sp]) || BLOOM_DEF;
 let bloom = null;
@@ -66,8 +80,8 @@ if (BLOOM_Q !== '0') {
       bloom.set(bloomVals(space));
       bloom.snap();
       if (bloomWhy === 'loading') {
-        bloomOn = true;
-        bloomWhy = 'on';
+        bloomOn = !MOBILE_BLOOM;
+        bloomWhy = MOBILE_BLOOM ? 'wait' : 'on';
       }
     })
     .catch((e) => {
@@ -87,13 +101,24 @@ function watchSpeed(realDt) {
     perf.ft = 0;
   }
   perf.t += realDt;
-  if (perf.t < 3 || !bloomOn || BLOOM_Q === '1') return;
+  if (perf.t < 3 || !bloom || BLOOM_Q === '1' || bloomWhy === 'slow' || bloomWhy === 'off') return;
   perf.n++;
   perf.sum += realDt;
   if (perf.sum < 2) return;
   const avg = (perf.sum / perf.n) * 1000;
   perf.n = 0;
   perf.sum = 0;
+  if (MOBILE_BLOOM) {
+    if (bloomOn && avg > OFF_MS) {
+      bloomOn = false;
+      bloomWhy = 'slow';
+    } else if (!bloomOn && avg <= ON_MS) {
+      bloomOn = true;
+      bloomWhy = 'on';
+    }
+    return;
+  }
+  if (!bloomOn) return;
   perf.bad = avg > SLOW_MS ? perf.bad + 1 : 0;
   if (perf.bad >= 2) {
     bloomOn = false;
@@ -215,6 +240,10 @@ function emote(k, seat) {
   if (now - lastEmote < 800) return false;
   lastEmote = now;
   if (k === 1) {
+    if (auto && !auto.done) {
+      auto.done = true; // 톡 걷기 중 [앉기] → 걷기를 멈추고 그 자리 가까운 곳에 앉음
+      auto.onArrive = null;
+    }
     const p = sitPose(me, seat || seatNear(me.x, me.z));
     Object.assign(me, { x: p.x, z: p.z, a: p.a, sitY: p.y, sitKind: p.kind, sitting: true, moving: false });
     yaw = p.a;
@@ -488,8 +517,11 @@ async function saveImage(copy = false) {
       /* 복사가 안 되면 저장 창으로 */
     }
   }
-  ui.showShare(URL.createObjectURL(blob));
+  if (shareUrl) URL.revokeObjectURL(shareUrl);
+  shareUrl = URL.createObjectURL(blob);
+  ui.showShare(shareUrl);
 }
+let shareUrl = null;
 
 // ── 서버 ─────────────────────────────────────────────────────
 const tupleInfo = (w) => ({ col: w[2], x: w[7] ?? 0, z: w[8] ?? 0, a: w[9] ?? 0, v: 0, s: w[10] ?? 0 });
@@ -528,6 +560,7 @@ function startNet() {
 }
 
 function begin() {
+  controls.drain();
   phase = 'visit';
   ui.hideEntry();
   ui.setSoundIcon(!MUTE && sound.isOn());
@@ -559,7 +592,13 @@ $('#snd').addEventListener('click', () => {
 $('#lightBtn').addEventListener('click', lightUp);
 $('#saveBtn').addEventListener('click', () => saveImage(false));
 $('#copyBtn').addEventListener('click', () => saveImage(true));
-$('#shareClose').addEventListener('click', ui.hideShare);
+$('#shareClose').addEventListener('click', () => {
+  ui.hideShare();
+  if (shareUrl) {
+    URL.revokeObjectURL(shareUrl); // 다 본 그림은 메모리에서 풀기
+    shareUrl = null;
+  }
+});
 for (const ev of ['contextmenu', 'gesturestart', 'gesturechange', 'gestureend', 'dblclick', 'selectstart']) {
   document.addEventListener(ev, (e) => {
     if (ev === 'selectstart' && e.target.closest && e.target.closest('#share')) return; // 그림 창은 길게 눌러 저장
@@ -577,8 +616,14 @@ const pause = () => {
 };
 window.addEventListener('blur', pause);
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'hidden') pause();
+  if (document.visibilityState === 'hidden') {
+    pause();
+    sound.sleep();
+  } else if (phase === 'visit' && !MUTE) sound.wake();
 });
+document.addEventListener('pointerdown', () => {
+  if (phase === 'visit' && !MUTE) sound.wake(); // 아이폰에서 끊긴('interrupted') 소리를 누를 때 다시
+}, { passive: true });
 window.addEventListener('resize', () => {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   if (bloom) bloom.setSize(window.innerWidth, window.innerHeight);
@@ -655,7 +700,13 @@ function autoInput(dt) {
 }
 
 // 걸어가기(길 찾기): 끝나면 onArrive. 바닥엔 잠깐 도착 표시
+let sitRetry = null; // 0.8초 제한에 걸린 '다시 앉기' — 새 톡 · 조이스틱이면 지움
+const clearSitRetry = () => {
+  clearTimeout(sitRetry);
+  sitRetry = null;
+};
 function walkTo(target, onArrive, showMark = true) {
+  clearSitRetry();
   standUp();
   const path = findPath(me, target);
   if (!path) return false;
@@ -751,6 +802,7 @@ let lastTap = null; // 시험용: 마지막 톡이 무엇을 골랐나
 let tapSeq = 0;
 function onTap(cx, cy) {
   if (phase !== 'visit') return;
+  clearSitRetry();
   const hit = pickTap(cx, cy);
   tapSeq++;
   lastTap = hit ? { seq: tapSeq, type: hit.type, x: hit.x ?? hit.p?.x ?? hit.s?.x, z: hit.z ?? hit.p?.z ?? hit.s?.z, kind: hit.p?.kind ?? hit.s?.kind ?? null, id: hit.p?.id ?? null } : { seq: tapSeq, type: 'none' };
@@ -770,7 +822,8 @@ function onTap(cx, cy) {
     const sit = () => {
       me.a = f.a;
       const tryS = () => {
-        if (!emote(1, hit.s)) setTimeout(tryS, 200); // 0.8초 제한에 걸리면 조금 뒤에
+        sitRetry = null;
+        if (!emote(1, hit.s)) sitRetry = setTimeout(tryS, 200); // 0.8초 제한에 걸리면 조금 뒤에
       };
       tryS();
     };
@@ -801,6 +854,8 @@ let frozen = false;
 let clock = 0;
 const camPos = new THREE.Vector3();
 const lantern = new THREE.Vector3();
+const nearQ = { x: 0, z: 0, a: 0 }; // 매 프레임 같은 객체를 씀
+const exMe = { x: 0, z: 0, y: 0, a: 0, yaw: 0, space: 'garden' };
 const _v = new THREE.Vector3();
 const _bg = new THREE.Color();
 const prefetched = new Set(['garden']);
@@ -839,6 +894,7 @@ function loop(now) {
   if (!frozen) watchSpeed(Math.min(1, realDt));
   if (frozen) return;
   clock += dt;
+  if (phase !== 'visit') controls.drain(); // 들어오기 화면에서 만진 것이 시작 뒤에 한꺼번에 적용되지 않게
   if (phase === 'visit') {
     const look = controls.look(dt);
     yaw += look.dYaw;
@@ -847,9 +903,12 @@ function loop(now) {
     zoomMul = Math.min(1.5, Math.max(0.5, zoomMul * look.zoom)); // 두 손가락 · 휠: 가까이/멀리
     const hand = controls.read();
     const poked = controls.poked();
-    if (auto && !auto.done && (poked || controls.joyOn() || hand.speed > 0)) {
-      auto.done = true; // 걷는 중 조이스틱 · 키를 만지면 멈춤(톡 걷기보다 먼저 봄)
-      auto.onArrive = null;
+    if (poked || controls.joyOn() || hand.speed > 0) {
+      clearSitRetry();
+      if (auto && !auto.done) {
+        auto.done = true; // 걷는 중 조이스틱 · 키를 만지면 멈춤(톡 걷기보다 먼저 봄)
+        auto.onArrive = null;
+      }
     }
     const tapAt = controls.tap();
     if (tapAt) onTap(tapAt.x, tapAt.y);
@@ -903,7 +962,10 @@ function loop(now) {
     } else me.moving = false;
     sendPos(now);
     // 가까운 전시물
-    const s = pickNear(ex.pickables, { x: me.x, z: me.z, a: yaw });
+    nearQ.x = me.x;
+    nearQ.z = me.z;
+    nearQ.a = yaw;
+    const s = pickNear(ex.pickables, nearQ);
     if (s !== nearSlot) {
       nearSlot = s;
       nearText = s ? labelOf(s) : null;
@@ -916,7 +978,7 @@ function loop(now) {
     ui.nearButton(!cardSlot && nearSlot ? nearText : null);
     // 공간이 바뀌면: 이름 · 빛 · 미리 받기 · 1000일 방 버튼
     const sp = spaceAt(me.x, me.z) || space;
-    if (sp !== space) setSpace(sp);
+    if (sp !== space && insideSpace(sp, me.x, me.z, 0.6)) setSpace(sp); // 문 가운데에서 깜빡이지 않게
     const ahead = doorAhead(me.x, me.z, space);
     if (ahead && !prefetched.has(ahead)) {
       prefetched.add(ahead);
@@ -983,7 +1045,8 @@ function loop(now) {
   SC.updateScene(dt, clock, camera);
   if (rig && rig.to && rig.to.bg != null) scene.background.lerp(_bg.set(rig.to.bg), 1 - Math.exp(-dt * 2.5));
   try {
-    ex.update(dt, clock, { x: me.x, z: me.z, y: me.y, a: me.a, yaw, space });
+    Object.assign(exMe, { x: me.x, z: me.z, y: me.y, a: me.a, yaw, space });
+    ex.update(dt, clock, exMe);
   } catch (e) {
     if (frames % 120 === 0) console.warn('[exhibits.update]', e);
   }

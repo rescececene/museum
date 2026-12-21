@@ -252,6 +252,13 @@ export function createSound() {
     },
     // 시험용: 'none'(만든 적 없음) · 'running' · 'suspended' …
     state: () => (ctx ? ctx.state : 'none'),
+    // 화면이 다시 보이거나 누를 때: 켜 둔 소리가 멈춰 있으면 다시(아이폰 'interrupted') · 숨기면 쉼
+    wake() {
+      if (ready && on && ctx.state !== 'running') ctx.resume().catch(() => {});
+    },
+    sleep() {
+      if (ready && ctx.state === 'running') ctx.suspend().catch(() => {});
+    },
     duck(v) {
       if (!ready) return;
       master.gain.setTargetAtTime(on ? (v ? 0.06 : 0.28) : 0, ctx.currentTime, 0.4);

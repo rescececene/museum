@@ -41,6 +41,7 @@ export function build() {
     <section id="entry">
       <h1>리센느 향기 박물관</h1>
       <p class="lead">데뷔 첫날부터 오늘까지, 1000일의 장면을 천천히 둘러봐요.</p>
+      <p class="note">리마인이 만든 비공식 팬 박물관이에요 · 사진 출처는 작품마다 적었어요</p>
       <p class="stats" hidden></p>
       <div class="btns"></div>
       <div class="load" hidden><i></i></div>
@@ -98,6 +99,14 @@ export function entryLoading(frac) {
   const el = $('#entry .load');
   el.hidden = frac == null;
   if (frac != null) el.firstElementChild.style.width = `${Math.round(Math.min(1, Math.max(0.04, frac)) * 100)}%`;
+}
+
+// WebGL 2 가 없는 기기: 로딩 띠를 멈추고 안내만
+export function noWebGL() {
+  entryLoading(null);
+  $('#entry .btns').innerHTML = '';
+  const el = $('#entry .lead');
+  el.textContent = '이 기기에서는 3D 박물관을 열 수 없어요. 다른 휴대폰이나 컴퓨터의 최신 브라우저로 열어 주세요.';
 }
 
 export function hideEntry() {

@@ -62,9 +62,9 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #emotes { position: fixed; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 20px); display: flex; flex-direction: column; gap: 10px; }
 #emotes button { width: 68px; height: 56px; font-size: 15px; font-weight: 600; border-radius: 18px; background: var(--glass);
   color: var(--cream); border: 1px solid var(--line); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
-#near { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 158px);
-  max-width: min(260px, calc(100vw - 2 * (env(safe-area-inset-right) + 96px))); overflow: hidden; text-overflow: ellipsis; height: 56px; padding: 0 24px; font-size: 16px; }
-#near:active { transform: translateX(-50%) translateY(1px); }
+/* '보기': 오른손 엄지 자리(행동 버튼 위) — 왼쪽 아래 조이스틱 자리와 안 겹침 */
+#near { position: fixed; right: calc(env(safe-area-inset-right) + 14px); bottom: calc(env(safe-area-inset-bottom) + 222px);
+  max-width: min(260px, 56vw); overflow: hidden; text-overflow: ellipsis; height: 56px; padding: 0 22px; font-size: 16px; }
 
 /* 카드 = 시향지(향수 시험 종이): 흰 띠, 왼쪽 끝이 뾰족 */
 #card { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);
@@ -91,6 +91,7 @@ button, .main, .ghost { font: inherit; cursor: pointer; -webkit-appearance: none
 #entry h1 { margin: 0 0 12px; font-family: 'Gowun Batang', serif; font-weight: 700; font-size: 32px; letter-spacing: -0.4px; }
 #entry .lead { margin: 0 0 8px; font-size: 15px; line-height: 1.55; opacity: 0.92; word-break: keep-all; text-wrap: balance; }
 #entry .stats { margin: 0; font-size: 13px; line-height: 1.5; opacity: 0.72; word-break: keep-all; }
+#entry .note { margin: 0 0 8px; font-size: 12px; line-height: 1.5; opacity: 0.62; word-break: keep-all; }
 #entry .btns { display: flex; flex-direction: column; gap: 10px; align-items: center; margin-top: 22px; }
 #entry .btns button { width: min(260px, 100%); }
 #entry .load { width: min(220px, 60%); height: 2px; margin: 26px auto 4px; background: rgba(246, 239, 227, 0.22); border-radius: 2px; overflow: hidden; }

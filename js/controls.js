@@ -130,9 +130,9 @@ export function createControls(canvas, joyEl, knobEl) {
       knob(0, 0);
       showJoy(false);
     }
-    if (quick) {
+    if (quick && p.role === 'look') {
       velYaw = 0;
-      taps.push({ x: p.x, y: p.y });
+      taps.push({ x: p.x, y: p.y }); // 조이스틱 자리는 톡으로 세지 않음
     } else if (p.pinched) {
       if (lookPtrs().length < 2) pinch = null;
       velYaw = 0;
@@ -200,6 +200,15 @@ export function createControls(canvas, joyEl, knobEl) {
       return r;
     },
     tap: () => taps.shift() || null,
+    // 들어오기 화면 등 관람 중이 아닐 때: 모인 끌기 · 톡 · 미끄러짐을 버림(시작 뒤 한꺼번에 적용되지 않게)
+    drain() {
+      dYaw = 0;
+      dPitch = 0;
+      zoom = 1;
+      velYaw = 0;
+      taps.length = 0;
+      joyPoke = false;
+    },
     lastLook: () => lookTouched,
     active: () => !!joy || keys.size > 0,
     joyOn: () => !!joy,

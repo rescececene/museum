@@ -1,5 +1,5 @@
 // 걷기 · 앉기 · 카메라 계산(three.js 없이) — main.js · walkers.js 가 같이 씀. 배치는 plan.js 그대로.
-import { SEATS, SPACES, DOORS, heightAt, walkable, CAM_DIST } from './plan.js';
+import { SEATS, SPACES, DOORS, heightAt, walkable, CAM_DIST, MAX_RISE } from './plan.js';
 
 // 앞에 선 사람이 잡는 앉는 자리: 이 거리 안에서 가장 가까운 것
 export const SEAT_REACH = 2.2;
@@ -101,14 +101,29 @@ export function stickSpeed(m) {
 }
 
 // 두 점 사이를 걸을 수 있나(0.15m 마다 봄, 출발점은 앉았던 자리일 수 있어 안 봄)
+// 한 걸음 높이 차가 이보다 크면 못 감(계단 옆면 · 낭떠러지 — 계단은 앞면으로 한 단씩)
+const RISE = MAX_RISE ?? 0.5;
 export function segmentClear(a, b, ok = walkable) {
   const L = Math.hypot(b.x - a.x, b.z - a.z);
-  const n = Math.max(1, Math.ceil(L / 0.15));
+  const n = Math.max(1, Math.ceil(L / 0.1));
+  let h0 = heightAt(a.x, a.z);
   for (let i = 1; i <= n; i++) {
     const t = i / n;
-    if (!ok(a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t)) return false;
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
+    if (!ok(x, z)) return false;
+    const h = heightAt(x, z);
+    if (Math.abs(h - h0) > RISE) return false;
+    h0 = h;
   }
   return true;
+}
+// 공간 안쪽으로 m 만큼 들어와 있나(문 가운데에서 공간이 깜빡이지 않게)
+export function insideSpace(id, x, z, m = 0.6) {
+  const s = SPACES.find((q) => q.id === id);
+  if (!s) return false;
+  if (s.shape === 'circle') return Math.hypot(x - s.x, z - s.z) <= s.r - m;
+  return x >= s.x0 + m && x <= s.x1 - m && z >= s.z0 + m && z <= s.z1 - m;
 }
 // 길 찾기용: 둘레 0.15m 까지 걸을 수 있는 곳(길이 벽 · 받침에 바짝 붙지 않게 — 걷다 모서리에 걸리지 않음)
 const ROOM = 0.15;
@@ -117,11 +132,18 @@ export const roomy = (x, z) => walkable(x, z) && walkable(x + ROOM, z) && walkab
 // 0.5m 격자 길 찾기(A*) — 문을 지나 다른 공간까지. 끝이 못 가는 곳(물 · 받침)이면 가장 가까운 설 자리로.
 const G = { x0: -31, z0: -37, nx: 136, nz: 148, c: 0.5 };
 let gridCache = null;
+let gridH = null; // 칸 높이(한 걸음 높이 차 검사)
 function grid() {
   if (gridCache) return gridCache;
   gridCache = new Uint8Array(G.nx * G.nz);
+  gridH = new Float32Array(G.nx * G.nz);
   for (let j = 0; j < G.nz; j++)
-    for (let i = 0; i < G.nx; i++) gridCache[j * G.nx + i] = roomy(G.x0 + (i + 0.5) * G.c, G.z0 + (j + 0.5) * G.c) ? 1 : 0;
+    for (let i = 0; i < G.nx; i++) {
+      const x = G.x0 + (i + 0.5) * G.c;
+      const z = G.z0 + (j + 0.5) * G.c;
+      gridCache[j * G.nx + i] = roomy(x, z) ? 1 : 0;
+      gridH[j * G.nx + i] = heightAt(x, z);
+    }
   return gridCache;
 }
 const cellX = (i) => G.x0 + (i + 0.5) * G.c;
@@ -217,6 +239,7 @@ export function findPath(from, to, maxSnap = 7) {
         const nk = nj * G.nx + ni;
         if (!g[nk] || closed[nk]) continue;
         if (di && dj && (!g[j * G.nx + ni] || !g[nj * G.nx + i])) continue;
+        if (Math.abs(gridH[nk] - gridH[k]) > RISE) continue; // 계단 옆면은 못 오름
         const ng = gs[k] + (di && dj ? Math.SQRT2 : 1);
         if (ng < gs[nk]) {
           gs[nk] = ng;
