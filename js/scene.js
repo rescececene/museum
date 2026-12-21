@@ -31,8 +31,8 @@ export const SCENE_FILES = {
     {url: "tex/plaster_dark.webp", bytes: 16018}
   ],
   wall: [
-    {url: "wall.glb", bytes: 65212},
-    {url: "wall_lm.webp", bytes: 133836, lmScale: 1.60022},
+    {url: "wall.glb", bytes: 65440},
+    {url: "wall_lm.webp", bytes: 119832, lmScale: 2.1201},
     {url: "tex/granite.webp", bytes: 85044},
     {url: "tex/plaster_dark.webp", bytes: 16018}
   ],
@@ -70,7 +70,7 @@ export const BLOOM = {
   garden: { strength: 0.32, radius: 0.55, threshold: 1.7 },
   garden_night: { strength: 0.7, radius: 0.7, threshold: 0.9 },
   story: { strength: 0.6, radius: 0.6, threshold: 1.05 },
-  wall: { strength: 0.7, radius: 0.7, threshold: 1.25 },
+  wall: { strength: 0.45, radius: 0.6, threshold: 1.9 },
   room1000: { strength: 0.85, radius: 0.8, threshold: 0.85 },
   lounge: { strength: 0.4, radius: 0.5, threshold: 1.6 },
 };
@@ -262,11 +262,11 @@ const MATS = {
   l_sofa: { tex: 'fabric', tint: [1.4, 1.35, 1.25] },
   l_wood: { tex: 'wood_oak', tint: [0.6, 0.55, 0.5] },
   e_box: { emit: [1.6, 1.552, 1.488] },
-  e_cell: { emit: [1.2, 1.29, 1.5] },
-  e_line: { emit: [0.609, 0.672, 1.05] },
+  e_cell: { emit: [0.44, 0.473, 0.55] },
+  e_line: { emit: [0.0754, 0.0832, 0.13] },
   e_floor: { emit: [0.558, 0.63, 0.9] },
   e_text: { emit: [0.814, 0.77, 1.1] },
-  e_ceilgrid: { emit: [1.12, 1.216, 1.6] },
+  e_ceilgrid: { emit: [0.315, 0.342, 0.45] },
   e_cove: { emit: [36.0, 22.32, 12.24] },
   e_ring: { emit: [3.0, 1.98, 1.14] },
   e_panel: { emit: [3.5, 3.01, 2.45] },
@@ -591,6 +591,20 @@ function sparkles(o) {
 }
 
 
+// 빛의 벽 빈 칸은 희미하게: 전시물 담당이 setCellFill(채운 칸 번호 배열 — plan.cells 의 k = row*cols+col) 또는 true/false 84개
+let pendingFill = null;
+function applyFill(arr, f) {
+  if (f.length === arr.length && typeof f[0] === 'boolean') f.forEach((v, i) => (arr[i] = v ? 1 : 0));
+  else {
+    arr.fill(0);
+    for (const k of f) if (k >= 0 && k < arr.length) arr[k] = 1;
+  }
+}
+export function setCellFill(f) {
+  pendingFill = f;
+  const g = loaded.get('wall');
+  if (g && g.userData.cellUniforms) applyFill(g.userData.cellUniforms.uFill.value, f);
+}
 // 빛의 벽: 칸 벽이 짙은 남색 매끈한 바닥에 길게 비침(바닥에서 꺾인 시선이 칸 벽에 닿는 곳을 계산, 세로로 번지게)
 // + 칸마다 가운데 밝고 가장자리 살짝 어두운 빛(칸 뒤 빛나는 면을 셰이더로)
 function addWallExtras(group) {
@@ -599,18 +613,22 @@ function addWallExtras(group) {
   const X1 = 35.85;
   const Z0 = cw.z - cw.w / 2;
   const base = new THREE.Color(...(MATS.e_cell ? MATS.e_cell.emit : [1.2, 1.29, 1.5]));
-  const U = { uK: { value: 1 }, uZ0: { value: Z0 }, uY0: { value: cw.y0 }, uCell: { value: cw.cell }, uCols: { value: cw.cols }, uRows: { value: cw.rows }, uX1: { value: X1 }, uColor: { value: base } };
+  const fill = new Array(cw.cols * cw.rows).fill(1);
+  if (pendingFill) applyFill(fill, pendingFill);
+  const U = { uK: { value: 1 }, uZ0: { value: Z0 }, uY0: { value: cw.y0 }, uCell: { value: cw.cell }, uCols: { value: cw.cols }, uRows: { value: cw.rows }, uX1: { value: X1 }, uColor: { value: base }, uFill: { value: fill } };
   group.userData.cellUniforms = U;
   const cellMat = new THREE.ShaderMaterial({
     uniforms: U,
     vertexShader: /* glsl */ `varying vec3 vW; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: /* glsl */ `
-      uniform float uK; uniform float uZ0; uniform float uY0; uniform float uCell; uniform vec3 uColor;
+      uniform float uK; uniform float uZ0; uniform float uY0; uniform float uCell; uniform vec3 uColor; uniform float uFill[84];
       varying vec3 vW;
       void main() {
-        vec2 f = fract(vec2((vW.z - uZ0) / uCell, (vW.y - uY0) / uCell)) - 0.5;
-        float d = mix(length(f), max(abs(f.x), abs(f.y)), 0.65);
-        float g = mix(1.0, 0.56, smoothstep(0.12, 0.5, d));
+        vec2 cu = vec2((vW.z - uZ0) / uCell, (vW.y - uY0) / uCell);
+        vec2 f = fract(cu) - 0.5;
+        int k = clamp(int(floor(cu.y)) * 12 + int(floor(cu.x)), 0, 83);
+        float d = mix(length(f), max(abs(f.x), abs(f.y)), 0.5);
+        float g = mix(1.0, 0.3, smoothstep(0.05, 0.5, d)) * mix(0.28, 1.0, uFill[k]);
         gl_FragColor = vec4(uColor * g * uK, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -642,14 +660,14 @@ function addWallExtras(group) {
           float u = (H.z - uZ0) / uCell;
           float v = (H.y - uY0) / uCell;
           float fu = fract(u) - 0.5;
-          float soft = 0.06 + t * 0.012;
-          float col = mix(1.0, 0.25, smoothstep(0.04, 0.5, abs(fu))) * smoothstep(0.5, 0.5 - soft - 0.04, abs(fu));
+          float soft = 0.22 + t * 0.03;
+          float col = mix(1.0, 0.55, smoothstep(0.0, 0.5, abs(fu))) * smoothstep(0.62, 0.5 - soft, abs(fu));
           float inZ = smoothstep(-soft, soft, u) * smoothstep(uCols + soft, uCols - soft, u);
           float env = smoothstep(-0.2, 0.6 + t * 0.08, v) * smoothstep(uRows + 0.2, uRows - 1.2 - t * 0.08, v);
           c = col * inZ * env * exp(-t * 0.05);
         }
         float fres = 0.05 + 0.95 * pow(1.0 - abs(V.y), 5.0);
-        gl_FragColor = vec4(uColor * c * (0.1 + 0.45 * fres) * uK, 1.0);
+        gl_FragColor = vec4(uColor * c * (0.07 + 0.3 * fres) * uK, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
