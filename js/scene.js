@@ -16,11 +16,11 @@ import * as P from './plan.js';
 // <SCENE_FILES>
 export const SCENE_FILES = {
   garden: [
-    {url: "garden.glb", bytes: 207532},
-    {url: "garden_lm.webp", bytes: 134310, lmScale: 3.51328},
-    {url: "garden_lm_1k.webp", bytes: 63812, lmScale: 3.51328, lowres: true},
-    {url: "garden_night_lm.webp", bytes: 146824, lmScale: 0.86004, night: true},
-    {url: "garden_night_lm_1k.webp", bytes: 66980, lmScale: 0.86004, night: true, lowres: true},
+    {url: "garden.glb", bytes: 222488},
+    {url: "garden_lm.webp", bytes: 140860, lmScale: 3.51264},
+    {url: "garden_lm_1k.webp", bytes: 64554, lmScale: 3.51264, lowres: true},
+    {url: "garden_night_lm.webp", bytes: 150562, lmScale: 0.86053, night: true},
+    {url: "garden_night_lm_1k.webp", bytes: 66774, lmScale: 0.86053, night: true, lowres: true},
     {url: "tex/fabric.webp", bytes: 6606},
     {url: "tex/limestone.webp", bytes: 45862},
     {url: "tex/stone_panel.webp", bytes: 5126},
