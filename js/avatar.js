@@ -264,7 +264,7 @@ export function poseParts(out, st) {
   if (on > 0) {
     if (st.k === 2) {
       // 박수: 오른손(응원봉)은 가슴 앞 가운데, 왼손이 다가와 맞부딪침(1초에 3.5번)
-      const w = 0.5 - 0.5 * Math.cos(st.t * Math.PI * 2 * 3.5);
+      const w = Math.min(1, 1.35 * (0.5 - 0.5 * Math.cos(st.t * Math.PI * 2 * 3.5))); // 손이 닿으면 잠깐 머묾(짝)
       aim(_q, restR, SHOULDER_R, -0.05, 1.15, 0.32);
       out.qR.slerp(_q, on);
       aim(_q, restL, SHOULDER_L, 0.2 - 0.18 * w, 1.16, 0.26 + 0.04 * w);
