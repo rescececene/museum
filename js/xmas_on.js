@@ -1,0 +1,1 @@
+const o=Date.parse("2027-01-01T00:00:00+09:00"),a=!0;function s(t=Date.now(),n=typeof location<"u"?location.search:"",r=a){const e=new URLSearchParams(n).get("xmas");return e==="1"?!0:e==="0"?!1:r&&t<o}const c=s();export{c as XMAS,a as XMAS_LIVE,o as XMAS_UNTIL,s as xmasOn};
