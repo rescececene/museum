@@ -17,7 +17,7 @@ const h0=["tma","kgma","ska","aaa","mama","kwda","mma","fba","yba","kexpo","ama"
         float y = r.y;
         float s = abs(r.x) / max(1e-3, length(r.xz));
         float e = 0.14 + 0.32 * smoothstep(-0.8, 0.1, y);
-        e += 0.75 * exp(-pow((y - 0.16) / 0.13, 2.0));
+        e += 0.75 * exp(-(y - 0.16) * (y - 0.16) / 0.0169);
         e += 0.55 * smoothstep(0.7, 0.95, y);
         e += 0.85 * smoothstep(0.55, 0.9, s) * smoothstep(-0.65, -0.15, y) * (1.0 - smoothstep(0.4, 0.75, y));
         float back = 1.0 - smoothstep(-0.5, 0.1, r.z); // 끝값이 거꾸로인 smoothstep 은 GPU 마다 결과가 다름 → 바로 세워서
@@ -48,7 +48,7 @@ const h0=["tma","kgma","ska","aaa","mama","kwda","mma","fba","yba","kexpo","ama"
           // 예전 금빛 트로피: exhibits.js shadeMat 과 똑같이(세계 기준)
           float ndlW = max(dot(nW, L), 0.0);
           vec3 rW = reflect(-vW, nW);
-          float rimW = pow(1.0 - max(dot(nW, vW), 0.0), 3.0);
+          float rimW = pow(1.0 - clamp(dot(nW, vW), 0.0, 1.0), 3.0);
           float env = smoothstep(-0.35, 0.9, rW.y);
           float spec = pow(max(dot(rW, L), 0.0), 28.0);
           vec3 matte = base * (0.42 + 0.5 * ndlW + 0.18 * rimW);
@@ -58,17 +58,17 @@ const h0=["tma","kgma","ska","aaa","mama","kwda","mma","fba","yba","kexpo","ama"
           float ndl = max(dot(n, L), 0.0);
           float ndv = max(dot(n, v), 0.0);
           vec3 r = reflect(-v, n);
-          float rim = pow(1.0 - ndv, 3.0);
+          float rim = pow(max(0.0, 1.0 - ndv), 3.0);
           float soft = smoothstep(-0.35, 0.9, r.y);
           float e = mix(soft, studio(r, smoothstep(0.85, 1.0, gloss)), gloss);
           float sp = pow(max(dot(r, L), 0.0), mix(14.0, 110.0, gloss));
           vec3 met = base * (mix(0.24, 0.04, gloss * gloss) + 1.05 * e) + vec3(1.0, 0.97, 0.92) * sp * (0.3 + 0.9 * gloss) + base * rim * 0.35;
-          float fr = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
+          float fr = 0.04 + 0.96 * pow(max(0.0, 1.0 - ndv), 5.0);
           vec3 diel = base * (0.46 + 0.46 * ndl + 0.12 * rim) + vec3(e) * gloss * (0.05 + 0.45 * fr) + vec3(sp) * gloss * 0.45;
           col = mix(diel, met, metal);
           if (glass > 0.5) {
             // 유리: 뒤 칸 빛이 비쳐 바탕색이 보이고(가장자리는 두꺼워 짙게) + 겉 반사 · 반짝임
-            vec3 thru = base * (0.32 + 0.6 * pow(ndv, 0.8));
+            vec3 thru = base * (0.32 + 0.6 * pow(max(ndv, 0.0), 0.8));
             col = mix(thru + vec3(e) * (0.04 + 0.5 * fr) + vec3(sp) * 0.7, met, foilK); // 유리 위 금박(금 테)은 금속
           }
         }
