@@ -8,7 +8,7 @@
 <title>상영 조종판</title>
 <meta name="theme-color" content="#e8e2d6">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=fbac8ecb36">
+<link rel="stylesheet" href="css/op.css?v=9565257959">
 </head>
 <body>
 <header class="top">
@@ -24,7 +24,12 @@
 
 <main id="desk" hidden>
   <div class="col">
-    <section class="card" aria-labelledby="h-now">
+    <section class="card" id="again" aria-labelledby="h-again" hidden>
+      <h2 id="h-again">지난번에 끝낸 자리</h2>
+      <div class="row wrap top0"><p id="again-t"></p><button id="b-again">이어서 틀기</button></div>
+    </section>
+
+    <section class="card" id="c-now" aria-labelledby="h-now">
       <h2 id="h-now">지금 모두가 보는 화면</h2>
       <div id="tv"><p id="tvoff"></p></div>
       <p id="title"></p>
@@ -40,39 +45,59 @@
       <div class="row wrap">
         <button id="b-tv" class="small"></button>
         <label class="tick"><input id="loop" type="checkbox"> 끝나면 처음부터 다시</label>
+        <label class="tick" id="leadrow">시작까지 <select id="lead"><option value="8">8초</option><option value="30">30초</option><option value="60">1분</option></select></label>
         <button id="b-end" class="small warn">상영 끝내기</button>
       </div>
     </section>
 
-    <section class="card" aria-labelledby="h-add">
+    <section class="card" id="c-add" aria-labelledby="h-add">
       <h2 id="h-add">영상 넣기</h2>
-      <input id="url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="유튜브 주소를 붙여 넣어 주세요">
+      <textarea id="url" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="유튜브 주소" placeholder="유튜브 주소를 붙여 넣어 주세요. 여러 개나 재생목록 주소도 돼요."></textarea>
       <div id="peek" hidden>
         <div id="peekbox"></div>
         <div>
           <p id="peekname"></p>
+          <button id="b-pl" class="small" hidden>재생목록 모두 읽기</button>
           <label id="lenrow" hidden>길이(분:초) <input id="len" type="text" inputmode="numeric" placeholder="3:35"></label>
+          <ol id="found" hidden></ol>
         </div>
       </div>
-      <div class="row"><button id="b-now" class="main" disabled>바로 틀기</button><button id="b-add" disabled>줄에 넣기</button></div>
+      <div class="row" id="acts"><button id="b-soon" class="main" disabled hidden>다음에 틀기</button><button id="b-now" class="main" disabled>바로 틀기</button><button id="b-add" disabled>줄에 넣기</button></div>
+      <p id="cut" class="note" hidden>다음에 틀기와 줄에 넣기는 지금 영상을 끊지 않아요. 바로 틀기를 누르면 모두의 영상이 끊기고 20초 뒤에 새 영상이 시작해요.</p>
+    </section>
+
+    <section class="card" id="c-off" aria-labelledby="h-off">
+      <h2 id="h-off">바로 고르는 영상</h2>
+      <div id="official"></div>
     </section>
   </div>
 
   <div class="col">
-    <section class="card" aria-labelledby="h-list">
-      <h2 id="h-list">줄 세운 영상</h2>
-      <ol id="list"></ol>
-      <p id="empty" class="note">아직 없어요. 주소를 붙여 넣거나 아래 공식 영상에서 골라 주세요.</p>
+    <section class="card" id="c-list" aria-labelledby="h-list">
+      <div class="head"><h2 id="h-list">줄 세운 영상</h2><p id="sum"></p></div>
+      <div class="row wrap top0" id="tools">
+        <button id="b-mix" class="small">섞기</button>
+        <button id="b-keep" class="small">이 줄 저장</button>
+        <button id="b-clear" class="small">모두 비우기</button>
+      </div>
+      <form id="keep" class="row" hidden><input id="keepname" type="text" maxlength="30" autocomplete="off" aria-label="목록 이름"><button id="b-save" class="main">저장</button><button id="b-nokeep" type="button">취소</button></form>
+      <div id="box"><ol id="list"></ol></div>
+      <p id="empty" class="note">아직 없어요. 주소를 붙여 넣거나 아래에서 골라 주세요.</p>
     </section>
 
-    <section class="card" aria-labelledby="h-off">
-      <h2 id="h-off">리센느 공식 영상</h2>
-      <div id="official"></div>
+    <section class="card" id="saved" aria-labelledby="h-saved" hidden>
+      <h2 id="h-saved">저장한 목록</h2>
+      <div id="lists"></div>
     </section>
 
-    <section class="card" aria-labelledby="h-etc">
+    <section class="card" id="played" aria-labelledby="h-played" hidden>
+      <h2 id="h-played">틀었던 영상</h2>
+      <div id="log"></div>
+    </section>
+
+    <section class="card" id="c-etc" aria-labelledby="h-etc">
       <h2 id="h-etc">그 밖에</h2>
-      <div class="row wrap">
+      <div class="row wrap top0">
         <button id="b-renew" class="small">공연장 새로고침</button>
         <button id="b-key" class="small">이 컴퓨터에서 열쇠 지우기</button>
       </div>
@@ -81,7 +106,7 @@
   </div>
 </main>
 
-<p id="say" role="status" aria-live="polite"></p>
-<script type="module" src="js/op.js?v=fbac8ecb36"></script>
+<div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
+<script type="module" src="js/op.js?v=9565257959"></script>
 </body>
 </html>
