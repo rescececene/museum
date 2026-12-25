@@ -2,13 +2,13 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://rescene-walk.get943.workers.dev wss://rescene-walk.get943.workers.dev; frame-src https://www.youtube-nocookie.com https://www.youtube.com/embed/; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://www.youtube.com/iframe_api https://www.youtube.com/s/player/; style-src 'self'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://rescene-walk.get943.workers.dev wss://rescene-walk.get943.workers.dev https://www.youtube.com; frame-src https://www.youtube-nocookie.com https://www.youtube.com/embed/; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
 <title>상영 조종판</title>
 <meta name="theme-color" content="#e8e2d6">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=02b2cedd8b">
+<link rel="stylesheet" href="css/op.css?v=f9b216d4fc">
 </head>
 <body>
 <header class="top">
@@ -35,6 +35,7 @@
       <p id="title"></p>
       <div class="bar"><span id="t0">0:00</span><input id="seek" type="range" min="0" max="100" value="0" step="1" aria-label="장면 옮기기"><span id="t1">0:00</span></div>
       <p id="next" class="note"></p>
+      <p id="felt" class="note" hidden></p>
       <div id="keys">
         <button id="b-first">처음부터</button>
         <button id="b-back">10초 전</button>
@@ -49,6 +50,15 @@
         <label class="tick" id="gaprow">영상 사이 <select id="gap"><option value="5">5초</option><option value="10">10초</option><option value="20">20초</option></select></label>
         <button id="b-end" class="small warn">상영 끝내기</button>
       </div>
+    </section>
+
+    <section class="card" id="c-say" aria-labelledby="h-say" hidden>
+      <h2 id="h-say">스크린에 띄울 글자</h2>
+      <form id="words" class="row top0">
+        <textarea id="w-text" rows="2" maxlength="80" autocomplete="off" aria-label="스크린에 띄울 글자" placeholder="오늘 와 줘서 고마워요"></textarea>
+        <button id="b-words" class="main">띄우기</button>
+      </form>
+      <div class="row wrap" id="w-row"><p id="w-now" class="note"></p><button id="b-nowords" class="small">지우기</button></div>
     </section>
 
     <section class="card" id="c-add" aria-labelledby="h-add">
@@ -74,6 +84,11 @@
   </div>
 
   <div class="col">
+    <section class="card" id="c-rec" aria-labelledby="h-rec" hidden>
+      <div class="head"><h2 id="h-rec">신청받은 영상</h2><button id="b-norec" class="small">모두 지우기</button></div>
+      <ol id="recs"></ol>
+    </section>
+
     <section class="card" id="c-list" aria-labelledby="h-list">
       <div class="head"><h2 id="h-list">줄 세운 영상</h2><p id="sum"></p></div>
       <div class="row wrap top0" id="tools">
@@ -108,6 +123,6 @@
 </main>
 
 <div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
-<script type="module" src="js/op.js?v=02b2cedd8b"></script>
+<script type="module" src="js/op.js?v=f9b216d4fc"></script>
 </body>
 </html>
