@@ -8,7 +8,7 @@
 <title>상영 조종판</title>
 <meta name="theme-color" content="#e8e2d6">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=3ec3dc3f4d">
+<link rel="stylesheet" href="css/op.css?v=d3ccb4c64e">
 </head>
 <body>
 <header class="top">
@@ -72,6 +72,7 @@
           <label id="lenrow" hidden>길이(분:초) <input id="len" type="text" inputmode="numeric" placeholder="3:35"></label>
           <ol id="found" hidden></ol>
         </div>
+        <div id="part" hidden></div>
       </div>
       <div class="row" id="acts"><button id="b-soon" class="main" disabled hidden>다음에 틀기</button><button id="b-now" class="main" disabled>바로 틀기</button><button id="b-add" disabled>줄에 넣기</button></div>
       <p id="cut" class="note" hidden>다음에 틀기와 줄에 넣기는 지금 영상을 끊지 않아요. 바로 틀기를 누르면 모두의 영상이 끊기고 5초 뒤에 새 영상이 시작해요.</p>
@@ -103,6 +104,12 @@
         <button id="b-clear" class="small">모두 비우기</button>
       </div>
       <form id="keep" class="row" hidden><input id="keepname" type="text" maxlength="30" autocomplete="off" aria-label="목록 이름"><button id="b-save" class="main">저장</button><button id="b-nokeep" type="button">취소</button></form>
+      <div id="edit" hidden>
+        <p id="e-name" tabindex="-1"></p>
+        <div id="e-tv"></div>
+        <div id="e-part"></div>
+        <div class="row wrap"><button id="e-ok" class="main" type="button">구간 정하기</button><button id="e-all" type="button">처음부터 끝까지</button><button id="e-no" type="button">닫기</button></div>
+      </div>
       <div id="box"><ol id="list"></ol></div>
       <p id="empty" class="note">아직 없어요. 주소를 붙여 넣거나 아래에서 골라 주세요.</p>
     </section>
@@ -129,6 +136,6 @@
 </main>
 
 <div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
-<script type="module" src="js/op.js?v=3ec3dc3f4d"></script>
+<script type="module" src="js/op.js?v=d3ccb4c64e"></script>
 </body>
 </html>
