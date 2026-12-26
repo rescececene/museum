@@ -1,4 +1,4 @@
-import{ART_DOT as he,ART_N as me,ART_URL as de,KINDS as P}from"./show_react.js?v=a78dc42f7f";const ie=4.6,G=6.13,ge='system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',ye=5;function we(r){const{THREE:o,own:g,S:y}=r,w=new o.Group;w.name="concert:show",w.visible=!1,r.group.add(w);const N=e=>new o.Color(e),d={value:0},b={value:1},ne="varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",Q=`
+import{ART_DOT as he,ART_N as me,ART_URL as de,KINDS as P}from"./show_react.js?v=a2db5d6a1f";const ie=4.6,G=6.13,ge='system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif',ye=5;function we(r){const{THREE:o,own:g,S:y}=r,w=new o.Group;w.name="concert:show",w.visible=!1,r.group.add(w);const N=e=>new o.Color(e),d={value:0},b={value:1},ne="varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",Q=`
 #include <tonemapping_fragment>
 #include <colorspace_fragment>
 `,le=`uniform float uT, uOn; varying vec2 vUv;
