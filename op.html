@@ -8,7 +8,7 @@
 <title>상영 조종판</title>
 <meta name="theme-color" content="#19191b">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=5ed76d487c">
+<link rel="stylesheet" href="css/op.css?v=5ba25311aa">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -134,6 +134,7 @@
       <button role="tab" type="button" id="t-saved" aria-controls="p-saved">저장한 목록</button>
       <button role="tab" type="button" id="t-film" aria-controls="p-film">내 영상</button>
       <button role="tab" type="button" id="t-off" aria-controls="p-off">리센느 영상</button>
+      <button role="tab" type="button" id="t-mera" aria-controls="p-mera">메라디오</button>
       <button role="tab" type="button" id="t-log" aria-controls="p-log">틀었던 영상</button>
     </div>
     <div id="panes">
@@ -151,6 +152,13 @@
         <p id="nofilm" class="none">컴퓨터에서 '내 영상 올리기'를 열어 영상을 올리면 여기에 떠요.</p>
       </div>
       <div role="tabpanel" id="p-off" aria-labelledby="t-off" hidden></div>
+      <div role="tabpanel" id="p-mera" aria-labelledby="t-mera" hidden>
+        <h3><span id="mera-n"></span><button id="b-mera" type="button">모두 줄에 넣기</button></h3>
+        <p class="note">1시간 넘는 것만, 긴 것부터 모았어요.</p>
+        <ol id="mera"></ol>
+        <h3 id="mera-d" hidden></h3>
+        <ol id="mera-done"></ol>
+      </div>
       <div role="tabpanel" id="p-log" aria-labelledby="t-log" hidden>
         <div id="log"></div>
         <p id="nolog" class="none">아직 튼 영상이 없어요.</p>
@@ -160,6 +168,6 @@
 </main>
 
 <div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
-<script type="module" src="js/op.js?v=5ed76d487c"></script>
+<script type="module" src="js/op.js?v=5ba25311aa"></script>
 </body>
 </html>
