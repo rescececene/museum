@@ -8,7 +8,7 @@
 <title>상영 조종판</title>
 <meta name="theme-color" content="#19191b">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=8d4a9183b3">
+<link rel="stylesheet" href="css/op.css?v=4201e7878a">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -20,6 +20,7 @@
   <symbol id="i-fwd" viewBox="0 0 24 24"><path class="ln" d="M12 4.900a7.700 7.700 0 1 0 7.700 7.700"/><path d="M11.400 1.500v6.800l4.300-3.400z"/><text class="tn" x="11.900" y="15.400">10</text></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path class="ln" d="M7 7l10 10M17 7L7 17"/></symbol>
   <symbol id="i-dots" viewBox="0 0 24 24"><path d="M12 5.200a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM12 10.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zM12 15.400a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 24 24"><path class="ln" d="M9.200 17.200c0-1.900-3.200-3.400-3.200-7.300a6 6 0 0 1 12 0c0 3.900-3.200 5.400-3.200 7.300zM9.800 20.400h4.400"/></symbol>
   <symbol id="i-film" viewBox="0 0 24 24"><path class="ln" d="M4 6.500h16v11H4zM8 6.500v11M16 6.500v11M4 12h16"/></symbol>
 </svg>
 
@@ -50,6 +51,10 @@
 <main id="desk" hidden>
   <div id="left">
     <section id="c-now" aria-label="지금 상영">
+      <div id="mode" hidden>
+        <div class="pick" role="group" aria-label="공연장 모드"><button id="b-hall" type="button" aria-pressed="true">공연장 모드</button><button id="b-dim" type="button" aria-pressed="false">상영 모드</button></div>
+        <button id="b-lit" type="button" aria-pressed="false" hidden><svg><use href="#i-bulb"></use></svg><b>불 켜기</b></button>
+      </div>
       <div id="view"><img id="still" alt="" hidden><p id="tvoff"></p><div id="tv" hidden></div></div>
       <div id="about"><p id="title"></p><p id="next"></p></div>
       <div id="run">
@@ -105,9 +110,14 @@
       <div id="e-part"></div>
       <div class="row wrap"><button id="e-ok" class="main" type="button">구간 정하기</button><button id="e-all" type="button">처음부터 끝까지</button><button id="e-no" type="button">닫기</button></div>
     </div>
+    <div id="place" hidden>
+      <p><b id="pl-name" tabindex="-1"></b><span>넣을 자리를 눌러 주세요.</span></p>
+      <button id="b-last" type="button">맨 뒤로</button><button id="b-noplace" type="button" class="text">취소</button>
+    </div>
     <div id="box">
       <button id="b-past" type="button" hidden></button>
       <ol id="list"></ol>
+      <button id="slot-end" class="slot" type="button" hidden>여기에 넣기</button>
       <p id="fin" hidden><time></time><span></span></p>
       <p id="empty">아직 없어요. 유튜브 주소를 붙여 넣거나, 신청받은 영상이나 저장한 목록에서 골라 주세요.</p>
     </div>
@@ -168,6 +178,6 @@
 </main>
 
 <div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
-<script type="module" src="js/op.js?v=8d4a9183b3"></script>
+<script type="module" src="js/op.js?v=4201e7878a"></script>
 </body>
 </html>
