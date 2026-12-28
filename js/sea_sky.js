@@ -1,0 +1,92 @@
+import*as e from"three";import{OUT as O}from"./sea_glsl.js?v=4df6b3a989";const ee=118,T=Math.PI/180,p=c=>new e.Color(c),N=[p("#dfe3e2"),p("#2b3658")],F=[{u:0,el:-8,zen:"#0a1330",mid:"#1c2c58",hs:"#a85f5c",ha:"#2b3560",glow:"#c9684a",gk:.35,cl:"#5a4763",cs:"#141d40",sea:"#070f24",haze:"#5b5478",land:"#070b18",disk:0,star:1,amb:.3},{u:.3,el:-3.4,zen:"#1a2c5c",mid:"#4c5f92",hs:"#f0906a",ha:"#77709c",glow:"#ff8f5e",gk:.7,cl:"#f08a80",cs:"#3a406e",sea:"#101f3f",haze:"#a87f92",land:"#10162a",disk:0,star:.25,amb:.55},{u:.5,el:.25,zen:"#345285",mid:"#8a96bb",hs:"#ffb47c",ha:"#b8a3b6",glow:"#ffa25c",gk:1,cl:"#ffb38c",cs:"#6e6c94",sea:"#1c3354",haze:"#dfa892",land:"#1d2434",disk:1,star:0,amb:.8},{u:.72,el:2.6,zen:"#4a74aa",mid:"#a5b9d2",hs:"#ffd6a0",ha:"#cfc4cb",glow:"#ffc47a",gk:.95,cl:"#ffdcb8",cs:"#93a0bd",sea:"#254a6c",haze:"#f0cdb0",land:"#2f3a44",disk:1,star:0,amb:1},{u:1,el:9,zen:"#4f8cc6",mid:"#a6cbe4",hs:"#fff0d2",ha:"#d8e4ec",glow:"#ffe6b8",gk:.65,cl:"#fffaf0",cs:"#b9cadb",sea:"#2a6a8c",haze:"#dfe8ea",land:"#3d5548",disk:1,star:0,amb:1.25}],H=["zen","mid","hs","ha","glow","cl","cs","sea","haze","land"],X=["el","gk","disk","star","amb"];function J(c){let r=0;for(;r<F.length-2&&c>F[r+1].u;)r++;const u=F[r],w=F[r+1],d=Math.min(1,Math.max(0,(c-u.u)/(w.u-u.u))),m=d*d*(3-2*d),i={};for(const s of H)i[s]=p(u[s]).lerp(p(w[s]),m);for(const s of X)i[s]=u[s]+(w[s]-u[s])*(s==="el"?d:m);return i.sun=new e.Vector3(0,Math.sin(i.el*T),-Math.cos(i.el*T)),i}const A=`
+float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*f*(f*(f*6.-15.)+10.); return mix(mix(h21(i), h21(i+vec2(1,0)), f.x), mix(h21(i+vec2(0,1)), h21(i+vec2(1,1)), f.x), f.y); }
+const mat2 RT = mat2(0.80, 0.60, -0.60, 0.80);
+vec3 vnd(vec2 p){ vec2 i = floor(p), f = fract(p), u = f*f*f*(f*(f*6.-15.)+10.), du = 30.*f*f*(f*(f-2.)+1.); float a = h21(i), b = h21(i+vec2(1,0)), c = h21(i+vec2(0,1)), d = h21(i+vec2(1,1)), k = a-b-c+d; return vec3(a + (b-a)*u.x + (c-a)*u.y + k*u.x*u.y, du * (vec2(b-a, c-a) + k*u.yx)); }
+float fbm(vec2 p){ float s = 0., a = .5; for (int i = 0; i < 6; i++) { s += a * vn(p); p = RT * p * 2.03 + 17.1; a *= .5; } return s; }
+`,B=`
+uniform vec3 uSun, uZen, uMid, uHs, uHa, uGlow, uCl, uCs; uniform float uGk, uDisk, uStar, uT;
+vec3 skyBase(vec3 d){
+  float h = max(d.y, 0.), c = dot(normalize(d.xz + 1e-6), normalize(uSun.xz)); float near = pow(.5 + .5 * c, 3.2);
+  vec3 hor = mix(uHa, uHs, near);
+  vec3 col = mix(hor, uMid, 1. - exp(-h * mix(9., 5.2, near)));
+  col = mix(col, uZen, 1. - exp(-h * h * 3.4 - h * .5));
+  float g = max(dot(d, uSun), 0.);
+  col += uGlow * uGk * (.34 * pow(g, 7.) * exp(-h * 3.) + .30 * pow(g, 60.) + .34 * pow(g, 900.));
+  return col;
+}
+vec3 clouds(vec3 d, vec3 col, float lite){
+  float h = d.y; if (h < .004) return col;
+  vec2 q = d.xz / (h + .10); q = vec2(q.x * .62, q.y * 1.15) + vec2(uT * .004, uT * .0016);
+  float near = pow(.5 + .5 * dot(normalize(d.xz), normalize(uSun.xz)), 2.);
+  float w = fbm(q * .55 + 3.7); float a = fbm(q * 1.25 + w * 1.6);
+  float den = smoothstep(.50, .80, a) * smoothstep(.02, .16, h) * (1. - smoothstep(.55, .95, h) * .6);
+  float lit = clamp((a - fbm(q * 1.25 + w * 1.6 + vec2(0., .17))) * 5. + .55, 0., 1.);
+  col = mix(col, mix(uCs, uCl, clamp(lit * (.45 + .75 * near), 0., 1.)), den * .82 * lite);
+  // 수평선 가까운 얇은 구름 띠
+  float az = atan(d.x, -d.z); float b = fbm(vec2(az * 3.1 + uT * .0011, h * 46.)); float band = smoothstep(.50, .72, b) * smoothstep(.012, .035, h) * (1. - smoothstep(.09, .19, h));
+  col = mix(col, mix(uCs, uCl * 1.02, .25 + .75 * smoothstep(.62, .50, b) + .25 * near), band * .74 * lite);
+  return col;
+}
+`,V=`
+vec3 finish(vec3 c, vec2 px){ c = max(c, 0.); vec3 k = 1. - exp(-max(c - .72, 0.) / .28) * .28; c = mix(c, k, step(.72, c)); float n = fract(sin(dot(px, vec2(12.9898, 78.233))) * 43758.5453); return c + (n - .5) / 220.; }
+`;async function oe({renderer:c,mobile:r=!1}){const u=t=>new URL(`../sea/${t}`,import.meta.url).href,d=new e.TextureLoader,m=r?"_ph":"",i=t=>d.loadAsync(u(t)).then(l=>(l.colorSpace=e.NoColorSpace,l.minFilter=e.LinearMipmapLinearFilter,l.anisotropy=r?2:4,l)),[s,I,W,j]=await Promise.all([fetch(u("mt.bin")).then(t=>t.arrayBuffer()),i(`mt_a${m}.jpg`),i(`mt_b${m}.jpg`),i(`mt_c${m}.webp`)]),h=new e.Group,a={uSun:{value:new e.Vector3(0,0,-1)},uT:{value:0},uEye:{value:40},tA:{value:I},tB:{value:W},tC:{value:j},uShore:{value:null},uSunEl:{value:0}};for(const t of H)a["u"+t[0].toUpperCase()+t.slice(1)]={value:p("#fff")};for(const t of["gk","disk","star"])a["u"+t[0].toUpperCase()+t.slice(1)]={value:0};Object.assign(a,{uFog:{value:0},uFogC:{value:p("#fff")},uSky:{value:null}});const M=r?1024:1792,b=r?288:448,S=6,x=new e.WebGLRenderTarget(M,b,{type:e.HalfFloatType,depthBuffer:!1,wrapS:e.RepeatWrapping,minFilter:e.LinearFilter,magFilter:e.LinearFilter});a.uSky.value=x.texture;const G=new e.Scene,K=new e.OrthographicCamera(-1,1,1,-1,0,1);{const{uSky:t,...l}=a;G.add(new e.Mesh(new e.PlaneGeometry(2,2),new e.ShaderMaterial({depthTest:!1,depthWrite:!1,toneMapped:!1,uniforms:l,vertexShader:"varying vec2 vU; void main(){ vU = uv; gl_Position = vec4(position.xy, 0., 1.); }",fragmentShader:`precision highp float; varying vec2 vU; ${A}${B} void main(){ float a = (vU.x - .5) * 6.2831853, h = vU.y * vU.y, c = sqrt(max(1. - h * h, 0.)); vec3 d = vec3(sin(a) * c, h, -cos(a) * c); gl_FragColor = vec4(clouds(d, skyBase(d), 1.), 1.); }`})))}let z=-1;const Y=t=>{const l=c.getRenderTarget(),f=c.toneMapping,n=c.autoClear;c.toneMapping=e.NoToneMapping,c.autoClear=!1;const o=t||z<0?S:1;for(let y=0;y<o;y++){z=(z+1)%S;const U=Math.floor(b/S*z),Z=Math.ceil(b/S)+1;x.scissorTest=!0,x.scissor.set(0,U,M,Z),x.viewport.set(0,0,M,b),c.setRenderTarget(x),c.render(G,K)}c.setRenderTarget(l),c.toneMapping=f,c.autoClear=n},[_,E,$,v,k]=new Float32Array(s,0,5),D=new Float32Array(s,20,v),L=new Float32Array(s,20+v*4,v),g=t=>t.toFixed(4),C=new e.DataTexture(new Uint8Array(s,20+v*8,k*k),k,k,e.RedFormat);C.minFilter=C.magFilter=e.LinearFilter,C.needsUpdate=!0,a.uShore.value=C;const P=`uniform sampler2D tA, tB, tC; const vec3 EXT = vec3(.80, 1., 1.42) / 11000.;
+  vec2 mtUV(vec3 d){ return vec2(atan(d.x, -d.z) * ${g(180/Math.PI/(2*_))} + .5, (atan(d.y, length(d.xz)) * ${g(180/Math.PI)} - (${g(E)})) / ${g($-E)}); }
+  vec3 airCol(vec3 d){ return skyBase(normalize(vec3(d.x, .035, d.z))); }`,R=new e.Mesh(new e.SphereGeometry(500,48,32),new e.ShaderMaterial({side:e.BackSide,depthWrite:!1,depthTest:!1,fog:!1,uniforms:a,vertexShader:"varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position.z = gl_Position.w * .99999; }",fragmentShader:`precision highp float; varying vec3 vD; uniform float uEye, uFog; uniform vec3 uSea, uHaze, uLand, uFogC; uniform sampler2D uSky, uShore;
+    ${A}${B}${V}${O}${P}
+    vec3 baked(vec3 d){ return texture2D(uSky, vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(clamp(d.y, 0., 1.)))).rgb; }
+    vec2 slope(vec2 p, float foot){ // 물결 기울기: 파장보다 발자국(픽셀 폭)이 크면 그 물결은 평평하게
+      vec2 s = vec2(0.); float L = 26.; float a = .050; vec2 q = p * vec2(.58, 1.12);
+      for (int i = 0; i < 8; i++) { float k = 1. - smoothstep(.25, .9, foot / L); if (k > 0.) { vec2 o = q / L + vec2(uT * .10, -uT * .16) * pow(26. / L, .5) + float(i) * 7.3; vec3 w = vnd(o + s * 1.6); s += k * a * w.yz * .92; } q = RT * q; L *= .52; a *= 1.02; }
+      return s; }
+    void main(){
+      vec3 d = normalize(vD); float dip = -.0033; vec3 col; float add = 0.;
+      if (d.y > dip) {
+        vec3 e = normalize(vec3(d.x, d.y - dip, d.z)); col = baked(e);
+        if (uStar > .01 && e.y > .05) { vec2 q = vec2(atan(e.x, -e.z), e.y) * 95.; vec2 i = floor(q); float r = h21(i); vec2 c = fract(q) - .5 - (vec2(h21(i + 3.), h21(i + 9.)) - .5) * .7; col += uStar * step(.90, r) * smoothstep(.10, .0, length(c)) * (.35 + .65 * h21(i + 5.)) * (.75 + .25 * sin(uT * 2. + r * 90.)) * smoothstep(.05, .4, e.y); }
+        float sd = acos(clamp(dot(e, uSun), -1., 1.)); float R0 = .0175; float disk = uDisk * smoothstep(R0, R0 * .90, sd); // 해는 실제의 3.7배로(눈에는 크게 느껴지는 만큼)
+        col += uGlow * uDisk * .55 * exp(-sd * 26.); add = disk; col = mix(col, vec3(1.), disk);
+      } else {
+        float t = uEye / max(-d.y, 1e-4); vec2 P = d.xz * t; float foot = t * .0011 / max(-d.y * 1.6, .02) * .35;
+        vec2 s = slope(P, foot); float far = smoothstep(300., 9000., t);
+        vec3 N = normalize(vec3(-s.x, 1., -s.y)); vec3 V = -d; vec3 r = reflect(d, N); r.y = abs(r.y) + .012 + .05 * far;
+        r = normalize(r); float F = .02 + .98 * pow(1. - max(dot(N, V), 0.), 5.); F = clamp(F * .92 + .05, 0., .93);
+        vec3 sky = mix(skyBase(r), baked(r), .55);
+        // 산 그림자(비침)
+        vec3 rr = reflect(d, normalize(vec3(-s.x * .42, 1., -s.y * .42))); float shade = 0.; { vec2 mu = mtUV(vec3(rr.x, 0., rr.z)); float md = exp2(textureLod(tC, mu, 3.).r * 9. + 8.), e0 = max(rr.y, .001) - 80. / md; for (int i = 0; i < 3; i++) { float f = float(i); shade += (.5 - f * .15) * textureLod(tC, vec2(mu.x + (f - 1.) * .0035, mu.y + (e0 + f * f * .011) * ${g(180/Math.PI/($-E))}), 4.9 + f * .3).g; } shade *= smoothstep(0., .01, mu.x) * smoothstep(1., .99, mu.x) / 1.05; vec3 T = exp(-md * EXT * 1.15); sky = mix(sky, (uLand * .5 + mix(uMid, uHa, .5) * .06) * T + airCol(r) * (1. - T), shade * .9); } // 비친 산: 그쪽 산까지의 거리를 읽어 밑동부터 거꾸로, 물결만큼 위아래로 번짐
+                float sd = t < 6000. ? texture2D(uShore, P / 10000. + .5).r : 0.; vec3 sea = mix(uSea, uSea * vec3(1.25, 1.7, 1.5) + uHaze * .05, smoothstep(.02, .42, sd) * .75); // 물가로 갈수록 얕은 물빛
+        col = mix(sea * (1. + .35 * s.y), sky, F);
+        // 윤슬: 해를 비추는 데 필요한 기울기의 확률 × 반짝임
+        vec3 Hv = normalize(V + normalize(vec3(uSun.x, max(uSun.y, .012), uSun.z))); vec2 need = -Hv.xz / max(Hv.y, .05); float sg = .021 + .012 * far;
+        float p = exp(-dot(need - s * .8, need - s * .8) / (2. * sg)); vec2 cell = P / max(foot * 2.4, .22); float tw = vn(cell + vec2(uT * 1.7, -uT * 1.1)) * vn(cell * 1.7 - uT * 1.3); float sp = smoothstep(.36, .62, tw);
+        float up = smoothstep(-.02, .01, uSun.y); vec3 gl = mix(uGlow, vec3(1., .95, .82), .45);
+        col += gl * up * p * (.30 + 2.3 * sp) * (1. - shade) * mix(.75, 1., far) * uGk;
+        col = mix(col, mix(uHa, uHs, pow(.5 + .5 * dot(normalize(d.xz), normalize(uSun.xz)), 3.2)), smoothstep(.022, .0, dip - d.y) * .62); // 먼 바다는 하늘빛으로 녹아듦
+      }
+      col = finish(col, gl_FragCoord.xy); float fg = uFog * mix(.92, 1., smoothstep(.5, .0, abs(d.y))); col = mix(col, uFogC, fg); vec3 o = undo(col); o = mix(o, mix(vec3(4.6, 4.0, 2.9), vec3(6.5, 6.3, 5.9), smoothstep(.015, .10, uSun.y)), add * (1. - fg)); gl_FragColor = vec4(o, 1.);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`}));R.renderOrder=-100,R.frustumCulled=!1,h.add(R);{const t=[],l=[];for(let o=0;o<v;o++){const y=(o/(v-1)*2-1)*_*T;for(const U of[L[o],D[o]])t.push(Math.sin(y)*480,Math.tan(U*T)*480,-Math.cos(y)*480);o&&D[o]+D[o-1]>L[o]+L[o-1]&&l.push(o*2-2,o*2,o*2-1,o*2-1,o*2,o*2+1)}const f=new e.BufferGeometry;f.setAttribute("position",new e.Float32BufferAttribute(t,3)),f.setIndex(l);const n=new e.Mesh(f,new e.ShaderMaterial({blending:e.CustomBlending,blendSrcAlpha:e.ZeroFactor,blendDstAlpha:e.OneFactor,side:e.DoubleSide,depthWrite:!1,depthTest:!1,uniforms:a,vertexShader:"varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.); gl_Position.z = gl_Position.w * .99999; }",fragmentShader:`precision highp float; varying vec3 vD; uniform vec3 uHaze, uLand, uFogC; uniform float uFog, uSunEl; ${A}${B}${V}${O}${P}
+      void main(){
+        vec3 d = normalize(vD); vec2 uv = mtUV(d); vec4 C = texture2D(tC, uv); float a = smoothstep(.06, .94, C.g); if (a < .01) discard;
+        vec4 A = texture2D(tA, uv), B = texture2D(tB, uv); float R = exp2(C.r * 9. + 8.), h = 40. + R * d.y / length(d.xz) + R * R / 14865666.; a *= 1. - .75 * smoothstep(34000., 60000., R);
+        vec3 n = vec3(A.r * 2. - 1., 0., 1. - A.g * 2.); n.y = sqrt(max(.03, 1. - dot(n, n))); n = normalize(n); float ao = A.b, hz = B.r * 18. - 4., tint = B.g, wood = B.b, near = pow(.5 + .5 * dot(normalize(d.xz), normalize(uSun.xz)), 2.6), el = d.y / length(d.xz);
+        // 나무마다 다른 초록 · 드문드문 누런 나무 · 물가 바위(물에 젖은 발치는 어둡게)
+        vec3 leaf = mix(vec3(.016, .030, .017), vec3(.062, .076, .030), smoothstep(.18, .82, tint)); leaf = mix(leaf, vec3(.088, .070, .036), smoothstep(.74, .90, tint) * .7);
+        vec3 rock = vec3(.150, .128, .104) * (.65 + .7 * tint) * mix(.38, 1., smoothstep(.2, 2.4, h)); vec3 alb = mix(rock, leaf, smoothstep(.25, .7, wood));
+        // 하늘빛 + 해(산에 가린 곳은 그늘) + 잎을 비쳐 나오는 빛
+        vec3 up = mix(uMid, uZen, .35), hor = mix(uHa, uHs, near); float sky = ao * ao * (.35 + .65 * ao);
+        // 멀수록 잔 나무 대신 큰 골과 등이 보이게: 넓게 본 면의 방향 + 골짜기 깊이. 물가에는 밝은 바위 띠
+        vec3 M = textureLod(tA, uv, 3.2).rgb; vec2 vd = normalize(d.xz), sx = normalize(uSun.xz), tg = sx - vd * dot(sx, vd), mn = vec2(M.r * 2. - 1., 1. - M.g * 2.); float form = clamp(.5 + 1.25 * dot(mn, normalize(tg + sx * .35 + 1e-4)) + .35 * dot(mn, -vd), 0., 1.), deep = smoothstep(.47, .68, C.b), farK = smoothstep(900., 4200., R); sky *= mix(1., mix(.30, 1.95, form) * mix(1.2, .45, deep), .35 + .65 * farK);
+        float sh = smoothstep(17., 5., h + 9. * (tint - .5)) * smoothstep(.3, 2.2, h); alb = mix(alb, vec3(.40, .35, .285) * (.6 + .8 * tint), sh * .85 * farK); vec3 c = alb * (up * (.75 + .55 * n.y) + hor * .55 * (1. - n.y * .5)) * sky * 1.55;
+        float lit = smoothstep(-.35, .55, uSunEl - hz) * smoothstep(-.4, .5, uSunEl); vec3 S = uSun; float nl = max(dot(n, S), 0.), thru = pow(max(dot(d, S), 0.), 3.) * wood;
+        c += alb * uGlow * uGk * lit * (nl * 5.6 + thru * 1.6 * ao) * mix(.55, 1., ao);
+        c += uGlow * uGk * smoothstep(.95, .25, textureLod(tC, uv + vec2(0., .006), 2.6).g) * smoothstep(-.6, .8, uSunEl) * near * wood * .085; // 해를 등진 능선 끝의 옅은 빛
+        // 거리의 공기 + 골짜기 · 물가에 낮게 깔린 옅은 안개
+        vec3 T = exp(-R * EXT), sc = airCol(d); c = c * T + sc * (1. - T) * .97;
+        float val = smoothstep(.46, .74, C.b), w = vn(vec2(uv.x * 26. + uT * .004, el * 34.)) * .6 + vn(vec2(uv.x * 61. - uT * .006 + 7., el * 95.)) * .4; float low = exp(-max(h, 0.) / 38.) * .55 * mix(1., smoothstep(-4., 26., h), .7 * smoothstep(1., 6., uSunEl)) + exp(-max(h - 20., 0.) / 95.) * val * .75; float mist = 1. - exp(-R / 5200. * low * (.45 + 1.1 * w) * mix(1.05, .30, smoothstep(.2, 7., uSunEl)));
+        c = mix(c, sc * .96 + uGlow * uGk * near * .05, min(mist, .72));
+        c = mix(finish(c, gl_FragCoord.xy), uFogC, uFog); gl_FragColor = vec4(undo(c), a);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`}));n.frustumCulled=!1,n.renderOrder=-90,h.add(n)}let q=-1;return h.userData.set=(t,l,f=0)=>{const n=J(t);a.uFog.value=f,a.uFogC.value.copy(N[1]).lerp(N[0],Math.min(1,t*1.4)),a.uT.value=l,a.uSun.value.copy(n.sun),a.uSunEl.value=n.el;for(const o of H)a["u"+o[0].toUpperCase()+o.slice(1)].value.copy(n[o]);for(const o of["gk","disk","star"])a["u"+o[0].toUpperCase()+o.slice(1)].value=n[o];return Y(Math.abs(t-q)>.02),q=t,n},h.userData.U=a,h}export{ee as FACE,F as KEYS,oe as createBackdrop,J as lookAt};
