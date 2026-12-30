@@ -1,1 +1,1 @@
-import*as e from"./deok_plan.js?v=b27314ec72";const a=(o,t)=>e.actAt(o,t)||(e.isDeok(o,t)&&!e.inRoom(o,t)&&e.depth(o,t)<.25?"yaho":null);export{a as deokAct};
+import*as e from"./deok_plan.js?v=49a89e0620";const a=(o,t)=>e.actAt(o,t)||(e.isDeok(o,t)&&!e.inRoom(o,t)&&e.depth(o,t)<.25?"yaho":null);export{a as deokAct};
