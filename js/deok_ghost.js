@@ -1,1 +1,1 @@
-import{tables as n}from"./deok_table.js?v=c0e9c1e02a";function c(s,i,{mobile:a,E:d}){const o=new Map;return n.onAct((t,e,r)=>{(t<=3||t===5)&&o.set(e,{m:t,a:r,t:0})}),{by:o,seats(t){},update(t,e){},body(t,e,r){return e}}}export{c as createGhost};
+import{tables as n}from"./deok_table.js?v=6595352898";function c(s,i,{mobile:a,E:d}){const o=new Map;return n.onAct((t,e,r)=>{(t<=3||t===5)&&o.set(e,{m:t,a:r,t:0})}),{by:o,seats(t){},update(t,e){},body(t,e,r){return e}}}export{c as createGhost};
