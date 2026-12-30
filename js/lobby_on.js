@@ -1,0 +1,1 @@
+const r=!1,c=!1;function t(o,n,E=typeof location<"u"?location.search:""){const e=new URLSearchParams(E).get(o);return e==="1"?!0:e==="0"?!1:n}const s=t("tree",!1),a=t("bench",!1);export{c as BENCH_LIVE,a as BENCH_ON,r as TREE_LIVE,s as TREE_ON,t as lobbyOn};

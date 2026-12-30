@@ -1,0 +1,1 @@
+const r=!0;function o(t=typeof location<"u"?location.search:"",n=!0){const e=new URLSearchParams(t).get("bell");return e==="1"?!0:e==="0"?!1:n}const L=o();export{L as BELL,r as BELL_LIVE,o as bellOn};
