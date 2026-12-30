@@ -8,7 +8,7 @@
 <title>상영 조종판</title>
 <meta name="theme-color" content="#19191b">
 <link rel="icon" href="icons/museum-32.png" sizes="32x32" type="image/png">
-<link rel="stylesheet" href="css/op.css?v=76c2ce5cbd">
+<link rel="stylesheet" href="css/op.css?v=908ba4fce5">
 </head>
 <body>
 <svg hidden aria-hidden="true">
@@ -145,6 +145,7 @@
       <button role="tab" type="button" id="t-film" aria-controls="p-film">내 영상</button>
       <button role="tab" type="button" id="t-off" aria-controls="p-off">리센느 영상</button>
       <button role="tab" type="button" id="t-mera" aria-controls="p-mera">메라디오</button>
+      <button role="tab" type="button" id="t-live" aria-controls="p-live">라방</button>
       <button role="tab" type="button" id="t-log" aria-controls="p-log">틀었던 영상</button>
     </div>
     <div id="panes">
@@ -169,6 +170,13 @@
         <h3 id="mera-d" hidden></h3>
         <ol id="mera-done"></ol>
       </div>
+      <div role="tabpanel" id="p-live" aria-labelledby="t-live" hidden>
+        <h3><span id="live-n"></span></h3>
+        <p class="note">공식 채널 라이브를 새것부터 모았어요. 메라디오는 옆 칸에 있어요.</p>
+        <ol id="live"></ol>
+        <h3 id="live-d" hidden></h3>
+        <ol id="live-done"></ol>
+      </div>
       <div role="tabpanel" id="p-log" aria-labelledby="t-log" hidden>
         <div id="log"></div>
         <p id="nolog" class="none">아직 튼 영상이 없어요.</p>
@@ -178,6 +186,6 @@
 </main>
 
 <div id="say"><p role="status" aria-live="polite"></p><button id="b-undo" type="button" hidden>되돌리기</button></div>
-<script type="module" src="js/op.js?v=76c2ce5cbd"></script>
+<script type="module" src="js/op.js?v=908ba4fce5"></script>
 </body>
 </html>
