@@ -1,0 +1,1 @@
+import{tables as n}from"./deok_table.js?v=8c8c3ed030";function c(s,i,{mobile:a,E:d}){const o=new Map;return n.onAct((t,e,r)=>{(t<=3||t===5)&&o.set(e,{m:t,a:r,t:0})}),{by:o,seats(t){},update(t,e){},body(t,e,r){return e}}}export{c as createGhost};

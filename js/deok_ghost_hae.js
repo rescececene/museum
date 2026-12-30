@@ -1,0 +1,1 @@
+import{tables as r}from"./deok_table.js?v=8c8c3ed030";function l(s,a,{mobile:i}){const o=new Map;return r.onAct((t,e,n)=>{t===4&&o.set(e,{a:n,t:0})}),{by:o,seats(t){},update(t,e){},body(t,e){return null}}}export{l as createGhostHae};
