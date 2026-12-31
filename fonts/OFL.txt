@@ -7,6 +7,14 @@
 - WalkPen.woff2 — 나눔손글씨 펜(Nanum Pen Script)을 방명록 글자만 남겨 줄인 판(예약된 글꼴 이름 때문에 이름을 바꿈)
   Copyright (c) 2010, NHN Corporation (http://www.nhncorp.com), with Reserved Font Name Nanum, Naver Nanum, NanumGothic,
   Naver NanumGothic, NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush, NanumPen, Naver NanumPen.
+- CoverSans.woff2(낚시 잡지) — Pretendard 에서 WalkSans 에 없는 글자만 뽑은 판. 저작권 표시는 위 WalkSans 와 같음
+- CoverBlack.woff2(낚시 잡지) — Black Han Sans 를 줄인 판. js/deok_cover_mast.js · js/deok_cover_page.js 의 제호 '덕포낚시' · '손맛' 도 이 글꼴의 글자 모양
+  Copyright 2015 The Black Han Sans Project Authors (https://github.com/zesstype/Black-Han-Sans)
+- CoverSerif.woff2(낚시 잡지) — Song Myung 을 줄인 판. 제호 '물때' 도 이 글꼴의 글자 모양
+  Copyright 2018 The Song Myung Project Authors
+- CoverBrush.woff2(낚시 잡지) — 나눔손글씨 붓(Nanum Brush Script)을 줄인 판(예약된 글꼴 이름 때문에 이름을 바꿈). 저작권 표시와 예약된 이름은 위 WalkPen 과 같음
+- js/deok_cover_mast.js 의 제호 '방파제' — East Sea Dokdo 의 글자 모양
+  Copyright (c) YoonDesign Inc. All Rights Reserved. (SIL Open Font License 1.1)
 
 -----------------------------------------------------------
 SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007
