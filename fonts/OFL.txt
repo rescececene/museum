@@ -1,5 +1,6 @@
 이 폴더의 글꼴은 SIL Open Font License 1.1 을 따릅니다. 사이트에 쓰는 글자만 남겨 줄인 판입니다.
 
+- NyRound.woff2 — 나눔스퀘어라운드 ExtraBold 를 새해 숫자 · 인사말 · 불꽃놀이 글자만 남긴 판(예약된 글꼴 이름 때문에 이름을 바꿈) / Copyright 2017 NAVER Corporation. Font designed by Sandoll Communications Inc. (http://www.navercorp.com)
 - GowunBatang-400.woff2, GowunBatang-700.woff2
   Copyright 2021 The Gowun Batang Project Authors (https://github.com/yangheeryu/Gowun-Batang)
 - WalkSans.woff2 · WalkSansAll.woff2(상영 조종판) — Pretendard 를 줄인 판(예약된 글꼴 이름 때문에 이름을 바꿈)
