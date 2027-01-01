@@ -1,4 +1,4 @@
-import{cssBox as J}from"./town_css.js?v=6829ddbd75";const D=.22,_=.18,G=.4,Q=.6,F=450,Z=180,tt=120,W=["#emotes","#hud","#place","#hint","#nearMore","#goPick","#gdGo","#mcamBtns","#healCam","#polCam","#ciOpen","#bgmVol"],et=`
+import{cssBox as J}from"./town_css.js?v=0cd975caea";const D=.22,_=.18,G=.4,Q=.6,F=450,Z=180,tt=120,W=["#emotes","#hud","#place","#hint","#nearMore","#goPick","#gdGo","#mcamBtns","#healCam","#polCam","#ciOpen","#bgmVol"],et=`
 body.townux #near, body.townux #goPick, body.townux #cafeTwo { transition: opacity ${D}s ease, transform ${D}s cubic-bezier(.2, .8, .3, 1), visibility 0s }
 body.townux #near, body.townux #goPick button, body.townux #cafeTwo button, body.townux #emotes button { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent }
 body.townux #near[hidden], body.townux #goPick[hidden], body.townux #cafeTwo[hidden] { opacity: 0; visibility: hidden; pointer-events: none; transform: translateY(8px); transition: opacity ${_}s ease, transform ${_}s ease, visibility 0s ${_}s }
