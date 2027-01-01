@@ -1,0 +1,163 @@
+{
+ "street_a": {
+  "sec": 48.0,
+  "kb": 143,
+  "loop": true
+ },
+ "street_b": {
+  "sec": 40.0,
+  "kb": 119,
+  "loop": true
+ },
+ "street_c": {
+  "sec": 48.0,
+  "kb": 143,
+  "loop": true
+ },
+ "cafe_in": {
+  "sec": 36.0,
+  "kb": 108,
+  "loop": true
+ },
+ "cicada": {
+  "sec": 26.0,
+  "kb": 78,
+  "loop": true
+ },
+ "night": {
+  "sec": 43.999,
+  "kb": 131,
+  "loop": true
+ },
+ "fan": {
+  "sec": 30.0,
+  "kb": 90,
+  "loop": true
+ },
+ "birds": {
+  "sec": 52.0,
+  "kb": 155,
+  "loop": true
+ },
+ "leaf": {
+  "sec": 40.0,
+  "kb": 119,
+  "loop": true
+ },
+ "fx": {
+  "sec": 14.7,
+  "kb": 72,
+  "at": {
+   "step": [
+    0.0,
+    0.7,
+    1.4,
+    2.1,
+    2.8,
+    3.5,
+    4.2
+   ],
+   "shoe": [
+    4.9,
+    5.6,
+    6.3,
+    7.0,
+    7.7,
+    8.4,
+    9.1,
+    9.8
+   ],
+   "gravel": [
+    10.5,
+    11.2,
+    11.9
+   ],
+   "chop": [
+    12.6,
+    13.3
+   ],
+   "cup": [
+    14.0
+   ]
+  },
+  "slot": 0.7
+ },
+ "bgm_a": {
+  "sec": 197.066,
+  "kb": 1155,
+  "loop": false
+ },
+ "ph_bgm_a": {
+  "sec": 197.066,
+  "kb": 577,
+  "loop": false
+ },
+ "bgm_b": {
+  "sec": 179.705,
+  "kb": 1053,
+  "loop": false
+ },
+ "ph_bgm_b": {
+  "sec": 179.705,
+  "kb": 526,
+  "loop": false
+ },
+ "bgm_c": {
+  "sec": 252.287,
+  "kb": 1478,
+  "loop": false
+ },
+ "ph_bgm_c": {
+  "sec": 252.287,
+  "kb": 597,
+  "loop": false
+ },
+ "heart_a_walk": {
+  "sec": 77.8,
+  "kb": 760
+ },
+ "ph_heart_a_walk": {
+  "sec": 77.8,
+  "kb": 456
+ },
+ "heart_a_go": {
+  "sec": 65.6,
+  "kb": 1026
+ },
+ "ph_heart_a_go": {
+  "sec": 65.6,
+  "kb": 641
+ },
+ "heart_b_walk": {
+  "sec": 77.8,
+  "kb": 760
+ },
+ "ph_heart_b_walk": {
+  "sec": 77.8,
+  "kb": 456
+ },
+ "heart_b_go": {
+  "sec": 65.6,
+  "kb": 1026
+ },
+ "ph_heart_b_go": {
+  "sec": 65.6,
+  "kb": 641
+ },
+ "heart_c_walk": {
+  "sec": 77.8,
+  "kb": 760
+ },
+ "ph_heart_c_walk": {
+  "sec": 77.8,
+  "kb": 456
+ },
+ "heart_c_go": {
+  "sec": 65.6,
+  "kb": 1026
+ },
+ "ph_heart_c_go": {
+  "sec": 65.6,
+  "kb": 641
+ }
+}
