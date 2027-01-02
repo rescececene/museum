@@ -1,0 +1,1 @@
+const n={hwang:{x:22.95,z:167.55,a:2.72,w:.86,h:1.1825},hyo:{x:33.32,z:10.36,a:-.03,w:.86,h:1.1825,strip:.62},dan:{x:1.8,z:3.05,a:-Math.PI/2,w:.76,h:1.045,wall:1.16,near:2.7}},o=h=>{const a=n[h];return!a||a.wall?[]:[-.42,0,.42].map(t=>({x:a.x+Math.cos(a.a)*t,z:a.z-Math.sin(a.a)*t,r:.12}))};export{n as BOARDS,o as posts};
