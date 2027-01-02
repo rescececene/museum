@@ -1,1 +1,1 @@
-import{SOLID as r}from"./hw_cars_plan.js?v=5bdc6d6eab";var A={OFF:[],HIDE:[],SETS:[],SOLID:r,UNSOLID:[[-20.4,142.3]],WAY:[],UNWAY:[],CIRCLES:[],CLEAR:[],CAMOFF:[],MAKE:[async a=>(await import("./hw_cars_draw.js?v=5bdc6d6eab")).createCars(a)]};export{A as default};
+import{SOLID as r}from"./hw_cars_plan.js?v=5b265e505b";var A={OFF:[],HIDE:[],SETS:[],SOLID:r,UNSOLID:[[-20.4,142.3]],WAY:[],UNWAY:[],CIRCLES:[],CLEAR:[],CAMOFF:[],MAKE:[async a=>(await import("./hw_cars_draw.js?v=5b265e505b")).createCars(a)]};export{A as default};
