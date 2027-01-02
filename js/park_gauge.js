@@ -1,4 +1,4 @@
-import{cssIn as b}from"./town_css.js?v=5b265e505b";const c=20,u=`
+import{cssIn as b}from"./town_css.js?v=ab55c94ecd";const c=20,u=`
 #pwr { position: fixed; z-index: 3; left: calc(50% + min(27vw, 230px)); top: 21vh; height: min(40vh, 330px); width: 34px; padding: 5px; box-sizing: border-box; display: flex; flex-direction: column-reverse; gap: 3px; border-radius: 7px; background: #16130f; border: 2px solid #c9922e; box-shadow: 0 2px 10px rgba(0,0,0,.35); pointer-events: none; }
 #pwr[hidden] { display: none; } #pwr i { flex: 1; border-radius: 2px; background: var(--c); opacity: .16; } #pwr i.on { opacity: 1; }
 #pwr b { position: absolute; left: -9px; right: -9px; height: 4px; margin-bottom: -2px; border-radius: 2px; background: #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.45); }

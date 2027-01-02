@@ -1,4 +1,4 @@
-import*as s from"three";import{RISE as y}from"./sunrise_count.js?v=5b265e505b";const k=y-5*6e4,S=y+10*6e4,C=e=>Math.max(0,Math.min(1,(e-k)/1500,(S-e)/1500)),R=`precision highp float; varying vec2 q; uniform vec3 uSun, uGlow, uHs, uHa, uSea, uFogC; uniform float uT, uFog, uDisk, uK, uPx, uRing; uniform vec2 uAim; uniform sampler2D uSky;
+import*as s from"three";import{RISE as y}from"./sunrise_count.js?v=ab55c94ecd";const k=y-5*6e4,S=y+10*6e4,C=e=>Math.max(0,Math.min(1,(e-k)/1500,(S-e)/1500)),R=`precision highp float; varying vec2 q; uniform vec3 uSun, uGlow, uHs, uHa, uSea, uFogC; uniform float uT, uFog, uDisk, uK, uPx, uRing; uniform vec2 uAim; uniform sampler2D uSky;
   float h1(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
   float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1., 0.)), f.x), mix(h1(i + vec2(0., 1.)), h1(i + 1.), f.x), f.y); }
   float fb(vec2 p){ return vn(p) * .55 + vn(p * 2.1 + 3.7) * .3 + vn(p * 4.3 + 9.1) * .15; }
