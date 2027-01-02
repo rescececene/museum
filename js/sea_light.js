@@ -1,4 +1,4 @@
-import*as t from"three";import{OUT as H}from"./sea_glsl.js?v=a94e00a3c9";const e=Math.PI/180,i=-38.6,q=1.12,l=7.5,P=-.6,m=3.4,r=20,o=c=>c.toFixed(5),d=2600,M=d*Math.tan((q+.875)*e),k=`uniform float uPh, uNt;
+import*as t from"three";import{OUT as H}from"./sea_glsl.js?v=9d56647929";const e=Math.PI/180,i=-38.6,q=1.12,l=7.5,P=-.6,m=3.4,r=20,o=c=>c.toFixed(5),d=2600,M=d*Math.tan((q+.875)*e),k=`uniform float uPh, uNt;
     vec3 beam(vec3 d, float t, vec2 s, float h){
       const vec2 LH = vec2(${o(Math.sin(i*e))}, ${o(-Math.cos(i*e))}); vec2 B = -LH * cos(uPh) + vec2(-LH.y, LH.x) * sin(uPh); vec3 L = vec3(LH.x * ${o(d)}, ${o(M)}, LH.y * ${o(d)}), B3 = vec3(B.x, 0., B.y);
       float b = dot(d, B3), D = -dot(d, L), E = -dot(B3, L), q = max(1. - b * b, 2e-4), u = max((E - b * D) / q, 0.), v = clamp(u * b - D, 0., t), wd = 8. + .040 * u, ds = length(v * d - L - u * B3);
