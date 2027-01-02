@@ -1,4 +1,4 @@
-import*as e from"./park_plan.js?v=78291355c9";const c=`precision highp sampler2DArray; uniform sampler2DArray uPA, uPN; vec2 gX, gY;
+import*as e from"./park_plan.js?v=6d76d39758";const c=`precision highp sampler2DArray; uniform sampler2DArray uPA, uPN; vec2 gX, gY;
 vec3 pA(vec2 u, float k, float z){ return textureGrad(uPA, vec3(u / z, k), gX / z, gY / z).rgb; } vec3 pN(vec2 u, float k, float z){ return textureGrad(uPN, vec3(u / z, k), gX / z, gY / z).rgb; }
 /* 가는 줄: 멀면 옅어지게. d = 줄까지 거리, w = 반너비, a = 한 점의 크기 */
 float ln(float d, float w, float a){ return sm(w + a, max(w - a * .5, 0.), d) * min(1., w * 1.6 / max(a, .0005)); }
