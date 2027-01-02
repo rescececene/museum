@@ -8,6 +8,7 @@ const i=t=>document.querySelector(t),l=t=>Number(t).toLocaleString("ko-KR"),E=`<
     </div>
     <div id="place" aria-live="polite"><span></span></div>
     <div id="hint" hidden></div>
+    <div id="news" role="status"><span></span></div>
     <div id="joy" hidden><div class="knob"></div></div>
     <div id="emotes" hidden>
       <button type="button" data-k="0">인사</button>
