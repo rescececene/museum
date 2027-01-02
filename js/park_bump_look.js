@@ -1,4 +1,4 @@
-import*as x from"./park_plan.js?v=a03067e411";import{SOFT as N}from"./soft.js?v=a03067e411";import{ENVR as Fe}from"./park_dc_geo.js?v=a03067e411";import{X0 as g,X1 as L,Z0 as p,Z1 as h,FY as X,N as i,HW as ie,HL as ve,CR as Le,PX0 as C,PX1 as D,PZ0 as Ce,PZ1 as V,RX0 as E,RX1 as Y,RZ0 as T,RZ1 as U}from"./park_bump_plan.js?v=a03067e411";const e=u=>(u=+u.toFixed(5),Number.isInteger(u)?u+".":String(u)),se=Ce+.28,le=8,De=(h-p-3.4)/(le-1),Ue=2*Math.PI*13/(U-T-1.8),Z=`${Fe}
+import*as x from"./park_plan.js?v=dbfe61e4b4";import{SOFT as N}from"./soft.js?v=dbfe61e4b4";import{ENVR as Fe}from"./park_dc_geo.js?v=dbfe61e4b4";import{X0 as g,X1 as L,Z0 as p,Z1 as h,FY as X,N as i,HW as ie,HL as ve,CR as Le,PX0 as C,PX1 as D,PZ0 as Ce,PZ1 as V,RX0 as E,RX1 as Y,RZ0 as T,RZ1 as U}from"./park_bump_plan.js?v=dbfe61e4b4";const e=u=>(u=+u.toFixed(5),Number.isInteger(u)?u+".":String(u)),se=Ce+.28,le=8,De=(h-p-3.4)/(le-1),Ue=2*Math.PI*13/(U-T-1.8),Z=`${Fe}
   const vec2 LP0 = vec2(22.5, ${e(p+1.7)}), LPD = vec2(3., ${e(De)});
   
   vec3 hallB(vec3 p, vec3 r, float b){ vec3 c = envR(r, b) * .92; float w0 = .03 + b * 1.1;
